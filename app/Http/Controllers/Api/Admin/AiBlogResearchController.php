@@ -244,11 +244,11 @@ Return ONLY a JSON object:
 PROMPT;
 
         $candidateModels = array_unique([
-            config('services.gemini.model', env('GEMINI_MODEL', 'gemini-2.0-flash')),
-            'gemini-2.0-flash',
-            'gemini-1.5-flash',
-            'gemini-2.0-flash-lite',
-            'gemini-1.5-pro',
+            config('services.gemini.model', env('GEMINI_MODEL', 'gemini-2.5-flash')),
+            'gemini-2.5-flash',
+            'gemini-3.8-flash',
+            'gemini-2.5-flash-lite',
+            'gemini-2.5-pro',
         ]);
 
         foreach ($candidateModels as $model) {
@@ -451,11 +451,11 @@ Return ONLY a single valid JSON object strictly matching this schema:
 PROMPT;
 
         $candidateModels = array_unique([
-            config('services.gemini.model', env('GEMINI_MODEL', 'gemini-2.0-flash')),
-            'gemini-2.0-flash',
-            'gemini-1.5-flash',
-            'gemini-2.0-flash-lite',
-            'gemini-1.5-pro',
+            config('services.gemini.model', env('GEMINI_MODEL', 'gemini-2.5-flash')),
+            'gemini-2.5-flash',
+            'gemini-3.8-flash',
+            'gemini-2.5-flash-lite',
+            'gemini-2.5-pro',
         ]);
 
         $payload = [

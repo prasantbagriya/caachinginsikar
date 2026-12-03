@@ -1084,10 +1084,10 @@ Output ONLY a single valid JSON object matching EXACTLY this structure:
 PROMPT;
 
         $candidateModels = array_unique([
-            config('services.gemini.model', env('GEMINI_MODEL', 'gemini-2.0-flash')),
-            'gemini-2.0-flash',
-            'gemini-1.5-flash',
-            'gemini-2.0-flash-lite',
+            config('services.gemini.model', env('GEMINI_MODEL', 'gemini-2.5-flash')),
+            'gemini-2.5-flash',
+            'gemini-3.8-flash',
+            'gemini-2.5-flash-lite',
         ]);
 
         $payload = [
