@@ -16,13 +16,19 @@ class AiReviewController extends Controller
         }
 
         $payload = [
+            'systemInstruction' => [
+                'parts' => [['text' => 'Write naturally like a thoughtful human—concise, specific, and warm. Never use robotic AI templates or cliché openers.']]
+            ],
             'contents' => [
                 ['parts' => [['text' => $prompt]]]
+            ],
+            'generationConfig' => [
+                'temperature' => 0.7,
             ]
         ];
 
         if ($jsonResponse) {
-            $payload['generationConfig'] = ['responseMimeType' => 'application/json'];
+            $payload['generationConfig']['responseMimeType'] = 'application/json';
         }
 
         // Try primary model, with automatic fallback if Google reports model unavailable/busy
@@ -36,7 +42,7 @@ class AiReviewController extends Controller
 
         foreach ($candidateModels as $model) {
             try {
-                $response = \Illuminate\Support\Facades\Http::withoutVerifying()->timeout(15)->post(
+                $response = \Illuminate\Support\Facades\Http::withOptions(['verify' => !app()->isLocal()])->timeout(15)->post(
                     "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}",
                     $payload
                 );

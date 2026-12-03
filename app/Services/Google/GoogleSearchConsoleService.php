@@ -52,7 +52,7 @@ class GoogleSearchConsoleService
             'dataState' => $dataState,
         ];
 
-        $response = Http::withoutVerifying()->withToken($token)
+        $response = Http::withOptions(['verify' => !app()->isLocal()])->withToken($token)
             ->timeout(45)
             ->post("https://www.googleapis.com/webmasters/v3/sites/{$siteUrl}/searchAnalytics/query", $payload);
 
@@ -77,7 +77,7 @@ class GoogleSearchConsoleService
             'languageCode' => 'en-US',
         ];
 
-        $response = Http::withoutVerifying()->withToken($token)
+        $response = Http::withOptions(['verify' => !app()->isLocal()])->withToken($token)
             ->timeout(45)
             ->post("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", $payload);
 
@@ -116,7 +116,7 @@ class GoogleSearchConsoleService
         $token = $this->authService->getAccessToken();
         $siteUrl = urlencode($this->getPropertyId());
 
-        $response = Http::withoutVerifying()->withToken($token)
+        $response = Http::withOptions(['verify' => !app()->isLocal()])->withToken($token)
             ->timeout(30)
             ->get("https://www.googleapis.com/webmasters/v3/sites/{$siteUrl}/sitemaps");
 
@@ -136,7 +136,7 @@ class GoogleSearchConsoleService
         $siteUrl = urlencode($this->getPropertyId());
         $encodedFeedpath = urlencode($feedpath);
 
-        $response = Http::withoutVerifying()->withToken($token)
+        $response = Http::withOptions(['verify' => !app()->isLocal()])->withToken($token)
             ->timeout(30)
             ->put("https://www.googleapis.com/webmasters/v3/sites/{$siteUrl}/sitemaps/{$encodedFeedpath}");
 
@@ -156,7 +156,7 @@ class GoogleSearchConsoleService
         $siteUrl = urlencode($this->getPropertyId());
         $encodedFeedpath = urlencode($feedpath);
 
-        $response = Http::withoutVerifying()->withToken($token)
+        $response = Http::withOptions(['verify' => !app()->isLocal()])->withToken($token)
             ->timeout(30)
             ->delete("https://www.googleapis.com/webmasters/v3/sites/{$siteUrl}/sitemaps/{$encodedFeedpath}");
 
@@ -174,7 +174,7 @@ class GoogleSearchConsoleService
     {
         $token = $this->authService->getAccessToken();
 
-        $response = Http::withoutVerifying()->withToken($token)
+        $response = Http::withOptions(['verify' => !app()->isLocal()])->withToken($token)
             ->timeout(30)
             ->get("https://www.googleapis.com/webmasters/v3/sites");
 

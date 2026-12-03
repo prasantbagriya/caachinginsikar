@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Post;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -137,7 +139,7 @@ class AiBlogResearchController extends Controller
         }
 
         try {
-            $response = Http::withoutVerifying()
+            $response = Http::withOptions(['verify' => !app()->isLocal()])
                 ->timeout(12)
                 ->withHeaders([
                     'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
@@ -216,18 +218,23 @@ class AiBlogResearchController extends Controller
             ], 422);
         }
 
+        $siteToneSamples = $this->getExistingBlogStyleSamples('');
+
         $prompt = <<<PROMPT
-You are a senior investigative education journalist and factual researcher.
-Write a deep, fact-dense, human-style section for the heading: "{$heading}".
+Write a deep, fact-dense, human-written section for the heading: "{$heading}".
 
 Context of the article: "{$context}"
 User's notes / facts / sources: "{$rawNotes}"
+Desired Tone: {$tone}
+
+{$siteToneSamples}
 
 STRICT GUIDELINES:
-1. ZERO generic fluff, ZERO repetitive theory. Never use phrases like "In today's fast-paced world", "delve into", "testament to".
-2. Focus strictly on concrete facts: exact numbers, fee ranges, rank stats, teacher-student ratios, pros vs cons, real student experiences.
-3. Use natural human tone with varied sentence rhythm.
-4. Output clean HTML with <h3>, <p>, <ul>, <li>, <strong>, and optionally a small data <table>.
+1. ZERO generic fluff, ZERO repetitive theory, and ZERO AI clichés ("In today's fast-paced world", "delve into", "testament to", "moreover", "furthermore", "additionally", "crucial role", "landscape", "seamless").
+2. Open with a sharp observation or real student/parent reality—never a textbook definition.
+3. Focus strictly on concrete facts: exact numbers, fee ranges, rank stats, teacher-student ratios, pros vs cons, honest trade-offs, and real student experiences.
+4. Use natural human rhythm (burstiness): mix short 5-8 word sentences with longer explanations, use contractions naturally, and speak directly to the reader ("you").
+5. Output clean HTML with <h3>, <p>, <ul>, <li>, <strong>, and optionally a small data <table>. Do not start every bullet with "<strong>Label:</strong>".
 
 Return ONLY a JSON object:
 {
@@ -246,14 +253,18 @@ PROMPT;
 
         foreach ($candidateModels as $model) {
             try {
-                $response = Http::withoutVerifying()
+                $response = Http::withOptions(['verify' => !app()->isLocal()])
                     ->timeout(25)
                     ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}", [
+                        'systemInstruction' => [
+                            'parts' => [['text' => $this->humanSystemInstruction()]]
+                        ],
                         'contents' => [
                             ['parts' => [['text' => $prompt]]]
                         ],
                         'generationConfig' => [
-                            'responseMimeType' => 'application/json'
+                            'responseMimeType' => 'application/json',
+                            'temperature' => 0.72,
                         ]
                     ]);
 
@@ -264,6 +275,7 @@ PROMPT;
                         $cleanJson = preg_replace('/\s*```$/i', '', $cleanJson);
                         $decoded = json_decode($cleanJson, true);
                         if (is_array($decoded) && !empty($decoded['html'])) {
+                            $decoded['html'] = $this->humanizeHtmlContent($decoded['html']);
                             return response()->json([
                                 'success' => true,
                                 'data' => $decoded
@@ -354,6 +366,8 @@ PROMPT;
             ? "- Include 5-8 genuine, high-intent FAQ items with thorough, data-backed answers ready for Google FAQ Schema." 
             : "";
 
+        $siteToneSamples = $this->getExistingBlogStyleSamples($category);
+
         $prompt = <<<PROMPT
 You are a distinguished senior investigative educational journalist and fact-checking researcher with unmatched ground-level knowledge of Indian coaching institutes, schools, colleges, competitive exams (IIT-JEE, NEET, CUET, NDA, Foundation), and career preparation centers across Sikar, Kota, Jaipur, Rajasthan, and nationwide.
 
@@ -366,14 +380,21 @@ Target Word Count: {$wordCount} words (be thorough, extensive, and fact-dense)
 Target Language: {$language}
 Tone & Perspective: {$toneGuideline}
 
+{$siteToneSamples}
+
 USER RESEARCH & GROUNDING SOURCES:
 {$userGroundingDoc}
 
-CRITICAL RULES FOR HUMAN-WRITTEN REALISM & DEPTH:
+CRITICAL RULES FOR HUMAN-WRITTEN REALISM, VOICE & READER RETENTION:
 1. STRICT ZERO-TOLERANCE FOR ROBOTIC AI CLICHÉS:
-   - FORBIDDEN PHRASES: "In today's fast-paced world", "In conclusion", "Let's delve into", "Testament to", "Beacon of hope", "Tapestry", "Crucial role", "Furthermore", "Without further ado", "It is important to remember".
-   - Write with natural human voice, varied sentence lengths, direct conversational authority, and authentic local vocabulary (Piprali Road, Palwas Road, Star batches, DPPs, Minor/Major test series, caution deposit, mess hygiene, dummy schools).
-2. EXTRACT & INTEGRATE UNIQUE FACTS:
+   - FORBIDDEN PHRASES: "In today's fast-paced world", "In conclusion", "To summarize", "Let's delve into", "Delve into", "Testament to", "Beacon of hope", "Tapestry", "Crucial role", "Furthermore", "Moreover", "Additionally", "Consequently", "Thus", "Hence", "Notably", "Importantly", "Without further ado", "It is important to remember", "Look no further", "When it comes to", "At the end of the day", "Game-changer", "Unlock", "Elevate", "Landscape", "Comprehensive guide", "Paramount", "Myriad", "Plethora", "Seamless", "Robust", "Cutting-edge".
+   - Write with a grounded human voice: use contractions naturally ("don't", "won't", "it's", "that's"), vary sentence length (mix punchy 4-8 word sentences with deeper analysis), and use authentic local Sikar/Kota vocabulary (Piprali Road, Palwas Road, Star batches, DPPs, Minor/Major test series, caution deposit, mess hygiene, dummy schools).
+2. HOOKS & RETENTION FLOW:
+   - Start the opening paragraph with a real student/parent dilemma, fee shock, or ground-level observation—never a generic dictionary definition.
+   - End major sections with natural forward momentum so the reader keeps scrolling.
+   - Give honest, opinionated trade-offs ("If your child needs daily hand-holding, skip X; if they are self-driven, X makes sense.").
+   - Vary list formatting—never start every single <li> with a robotic "<strong>Bold Label:</strong>" pattern.
+3. EXTRACT & INTEGRATE UNIQUE FACTS:
    - Synthesize all specific data, numbers, and URL extracts provided in the user grounding sources.
    - If exact fee numbers, faculty names, or policies are given, integrate them seamlessly into the narrative and tables.
 3. STRUCTURED MULTI-TIER CONTENT:
@@ -438,19 +459,22 @@ PROMPT;
         ]);
 
         $payload = [
+            'systemInstruction' => [
+                'parts' => [['text' => $this->humanSystemInstruction()]]
+            ],
             'contents' => [
                 ['parts' => [['text' => $prompt]]]
             ],
             'generationConfig' => [
                 'responseMimeType' => 'application/json',
-                'temperature' => 0.65,
+                'temperature' => 0.72,
                 'maxOutputTokens' => 8192
             ]
         ];
 
         foreach ($candidateModels as $model) {
             try {
-                $response = Http::withoutVerifying()
+                $response = Http::withOptions(['verify' => !app()->isLocal()])
                     ->timeout(75)
                     ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}", $payload);
 
@@ -480,13 +504,119 @@ PROMPT;
     }
 
     /**
+     * Pull 1-2 published blog post samples from this site so the AI matches our exact editorial tone.
+     */
+    private function getExistingBlogStyleSamples(string $category = ''): string
+    {
+        $cacheKey = 'ai_blog_style_samples_' . md5(strtolower(trim($category)));
+
+        $samples = [];
+        try {
+            $samples = Cache::remember($cacheKey, 21600, function () use ($category) {
+                $query = Post::where('published', true)
+                    ->whereNull('community_id')
+                    ->whereNotNull('content')
+                    ->whereRaw('LENGTH(content) > 400');
+
+                if ($category !== '') {
+                    $catPosts = (clone $query)->where('category', $category)
+                        ->orderByDesc('date')
+                        ->limit(2)
+                        ->get(['title', 'content']);
+
+                    if ($catPosts->isNotEmpty()) {
+                        return $catPosts->map(fn ($p) => [
+                            'title' => $p->title,
+                            'excerpt' => Str::limit(trim(preg_replace('/\s+/', ' ', strip_tags((string) $p->content))), 360),
+                        ])->all();
+                    }
+                }
+
+                return $query->orderByDesc('date')
+                    ->limit(2)
+                    ->get(['title', 'content'])
+                    ->map(fn ($p) => [
+                        'title' => $p->title,
+                        'excerpt' => Str::limit(trim(preg_replace('/\s+/', ' ', strip_tags((string) $p->content))), 360),
+                    ])->all();
+            });
+        } catch (\Throwable $e) {
+            $samples = [];
+        }
+
+        if (empty($samples)) {
+            $samples = [
+                [
+                    'title' => 'Which Coaching Is Best For JEE in Sikar',
+                    'excerpt' => 'From PCP Sikar, Matrix Institute, CLC, Allen Sikar, and Gurukripa Coaching, there are various JEE coachings in Sikar. These multiple names of coaching institutes create confusion in students\' minds about which coaching is genuinely right for them.',
+                ],
+                [
+                    'title' => '5 Best Junior School in Sikar',
+                    'excerpt' => 'In Sikar, parents are very clear about JEE and NEET Coachings, but we often see parents confused about choosing the best Junior school. This is because there are around 30 junior schools in Sikar, and not all of them give the same academic base.',
+                ],
+                [
+                    'title' => 'PCP Jaipur - JEE Main & Advanced and NEET UG Coaching',
+                    'excerpt' => 'The most celebrated institute in Sikar, Prince Eduhub, has launched its first out-of-Sikar branch, PCP Jaipur. Yes, you heard it right: PCP Jaipur has been launched officially.',
+                ],
+            ];
+        }
+
+        $formatted = array_map(
+            fn ($s, $i) => "Example " . ($i + 1) . " (\"{$s['title']}\"):\n\"{$s['excerpt']}\"",
+            $samples,
+            array_keys($samples)
+        );
+
+        return "SITE EDITORIAL TONE REFERENCE (copy this exact CoachingsinSikar blogging voice — simple, everyday Indian English, direct 'we'/'you' storytelling, naming real Sikar institutes upfront, short 2-3 sentence paragraphs, and clear numbered or question-style <h2> subheadings):\n" . implode("\n\n", $formatted);
+    }
+
+    /**
+     * System-level persona enforcing natural human cadence, burstiness, and zero AI clichés.
+     */
+    private function humanSystemInstruction(): string
+    {
+        return implode("\n", [
+            'You are a local Sikar education blogger and researcher writing for CoachingsinSikar.com.',
+            'Write in simple, clear, everyday Indian English that Sikar students and parents immediately relate to—never heavy, fancy Western AI prose.',
+            'Rules you never break:',
+            '- Speak directly using "we" and "you" ("we often see parents confused...", "if you are aiming for...").',
+            '- Name real local institutes, localities, and numbers right from the first paragraph (e.g., PCP Sikar, Matrix, CLC, Allen Sikar, GCI, Prince Eduhub, Piprali Road, Palwas Road).',
+            '- Vary sentence length naturally (mix short 5-8 word lines with clear 15-20 word explanations) and use natural contractions (don\'t, won\'t, it\'s, that\'s).',
+            '- Never open paragraphs with robotic transitions (Moreover, Furthermore, Additionally, Consequently, Notably, Importantly, In conclusion, In today\'s fast-paced world, Stepping into the arena of).',
+            '- Never use filler buzzwords (delve, tapestry, beacon, testament, landscape, game-changer, unlock, elevate, paramount, myriad, plethora, seamless, robust, cutting-edge).',
+            '- Give honest, ground-level comparisons rather than diplomatic non-answers.',
+        ]);
+    }
+
+    /**
+     * Strip common robotic AI transition openers while preserving HTML structure.
+     */
+    private function humanizeHtmlContent(string $html): string
+    {
+        $patterns = [
+            '/(<p[^>]*>\s*)(?:In today\'s fast-paced world,?\s*|In conclusion,?\s*|To summarize,?\s*|Without further ado,?\s*|It is important to remember(?: that)?,?\s*|Furthermore,?\s*|Moreover,?\s*|Additionally,?\s*|Consequently,?\s*|Notably,?\s*|Importantly,?\s*)/i' => '$1',
+            '/\bLet\'s delve into\b/i' => 'Let\'s look closely at',
+            '/\bdelve into\b/i' => 'examine',
+        ];
+
+        foreach ($patterns as $regex => $replacement) {
+            $html = preg_replace($regex, $replacement, $html) ?? $html;
+        }
+
+        // Capitalize first letter of <p> if a stripped transition left a lowercase start
+        return preg_replace_callback('/(<p[^>]*>\s*)([a-z])/', function ($m) {
+            return $m[1] . strtoupper($m[2]);
+        }, $html) ?? $html;
+    }
+
+    /**
      * Clean and sanitize the generated JSON payload.
      */
     private function sanitizeGeneratedPost(array $data, string $fallbackTopic, string $category): array
     {
         $title = trim($data['title'] ?? $fallbackTopic);
         $slug = Str::slug($data['slug'] ?? $title);
-        $content = $data['content'] ?? '';
+        $content = $this->humanizeHtmlContent((string) ($data['content'] ?? ''));
 
         // Ensure key takeaways is an array
         $keyTakeaways = is_array($data['keyTakeaways'] ?? null) 
@@ -570,51 +700,51 @@ PROMPT;
         $primaryKeyword = $keywords ?: explode(' ', $topic)[0] ?? 'Education';
 
         $content = <<<HTML
-<p>Choosing the right educational institute is often one of the most critical decisions a family makes. Beyond marketing hoardings, glossy toppers' brochures, and promotional seminars, lies the real academic ground reality that directly determines a student's competitive trajectory.</p>
+<p>Picking an institute for {$topic} is rarely as simple as comparing hoarding claims. Every brochure promises top AIR ranks and small batches. What actually matters—daily doubt-counter access, faculty stability after October, and real test-series difficulty—usually shows up only after you've paid the first installment.</p>
 
 <div class="takeaways-callout" style="background:#f8fafc; border-left:4px solid #3b82f6; padding:16px 20px; border-radius:8px; margin:24px 0;">
   <h3 style="margin-top:0; color:#1e293b;">Key Takeaways & Ground Realities</h3>
   <ul>
-    <li><strong>Verified Fee Range:</strong> Typical comprehensive classroom coaching fees range between ₹95,000 and ₹1,45,000 annually, with hostel expenses adding ₹70,000 to ₹1,10,000.</li>
-    <li><strong>Faculty Stability:</strong> Institutes with core permanent faculty panels deliver significantly better doubt-clearance continuity than centers reliant on guest educators.</li>
-    <li><strong>Testing Rigor:</strong> Weekly computer-based assessments with detailed negative marking analytics are essential for IIT-JEE and NEET readiness.</li>
-    <li><strong>Hostel Safety & Mess Hygiene:</strong> Supervised biometric access, resident wardens, and hygienic meal plans play a decisive role in student physical and mental stamina.</li>
+    <li>Expect annual classroom tuition between ₹95,000 and ₹1,45,000, plus ₹70,000–₹1,10,000 for hostel and mess.</li>
+    <li>Ask whether the senior faculty you meet at orientation actually teach your batch—or only the top Star batch.</li>
+    <li>Fortnightly CBT tests with full negative-marking breakdowns matter far more than shiny study-material covers.</li>
+    <li>Check the hostel mess at lunch hour and get the fee-refund policy in writing before paying any deposit.</li>
   </ul>
 </div>
 
-<h2>1. Institutional Pedagogy and Classroom Structure</h2>
-<p>Top competitive preparation centers distinguish themselves through structured daily academic routines. A typical day balances 4 to 5 hours of core conceptual lectures with an equal duration of supervised problem-solving sessions (DPPs) and real-time doubt counters.</p>
+<h2>1. How Classes & Doubt Counters Actually Run</h2>
+<p>Good prep centers don't overload you with 8 hours of passive lectures. Most strong batches run 4 to 5 hours of core classes, then push you into supervised DPP practice and same-day doubt counters. That second half of the day is where scores actually move.</p>
 
-<h2>2. Comprehensive Metrics and Parameter Comparison</h2>
+<h2>2. Quick Ground-Check Comparison</h2>
 <table style="width:100%; border-collapse:collapse; margin:20px 0; font-size:14px; text-align:left;">
   <thead>
     <tr style="background:#f1f5f9; border-bottom:2px solid #cbd5e1;">
-      <th style="padding:10px 12px;">Evaluation Metric</th>
-      <th style="padding:10px 12px;">Standard Benchmark</th>
-      <th style="padding:10px 12px;">Ground Reality / What to Verify</th>
+      <th style="padding:10px 12px;">What to Check</th>
+      <th style="padding:10px 12px;">Typical Range</th>
+      <th style="padding:10px 12px;">What Parents Should Verify</th>
     </tr>
   </thead>
   <tbody>
     <tr style="border-bottom:1px solid #e2e8f0;">
       <td style="padding:10px 12px; font-weight:600;">Faculty Experience</td>
       <td style="padding:10px 12px;">8+ Years Average</td>
-      <td style="padding:10px 12px;">Check whether senior teachers handle both doubt sessions and core lectures.</td>
+      <td style="padding:10px 12px;">Confirm permanent teachers handle both lectures and doubt sessions.</td>
     </tr>
     <tr style="border-bottom:1px solid #e2e8f0;">
-      <td style="padding:10px 12px; font-weight:600;">Student-to-Teacher Ratio</td>
+      <td style="padding:10px 12px; font-weight:600;">Batch Size</td>
       <td style="padding:10px 12px;">40:1 to 55:1</td>
-      <td style="padding:10px 12px;">Verify batch sizes in regular revision phases before final enrollment.</td>
+      <td style="padding:10px 12px;">Check mid-session batch sizes, not just demo-week numbers.</td>
     </tr>
     <tr style="border-bottom:1px solid #e2e8f0;">
-      <td style="padding:10px 12px; font-weight:600;">Test Series Frequency</td>
+      <td style="padding:10px 12px; font-weight:600;">Test Frequency</td>
       <td style="padding:10px 12px;">Fortnightly CBTs</td>
-      <td style="padding:10px 12px;">Full-length NTA/CBSE pattern mock tests with percentile analytics.</td>
+      <td style="padding:10px 12px;">Look for NTA/CBSE pattern mocks with rank and accuracy analytics.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>3. What Parents Must Check Before Paying Admission Fees</h2>
-<p>Before submitting enrollment fees, parents are strongly advised to inspect hostel rooms in person, verify mess food quality during lunch hours, ask for the formal written refund policy schedule, and confirm individual doubt counter timings.</p>
+<h2>3. Checklist Before You Pay the Admission Fee</h2>
+<p>Walk the hostel corridors yourself. Eat a meal in the mess if they'll let you. Get the refund slab on stamped paper—don't rely on verbal assurances from the counselling desk.</p>
 HTML;
 
         return [

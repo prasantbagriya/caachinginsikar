@@ -209,6 +209,10 @@ class CommunityController extends Controller
         if ($community->members()->where('user_id', $user->id)->exists()) {
             $community->members()->detach($user->id);
         } else {
+            $canAdminister = in_array($user->role, ['admin', 'super_admin'], true) || (bool) $user->getAttribute('is_admin');
+            if ($community->is_private && $community->owner_id !== $user->id && !$canAdminister) {
+                abort(403, 'This community is private.');
+            }
             $community->members()->attach($user->id);
         }
 

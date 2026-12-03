@@ -166,7 +166,7 @@ class GoogleIndexingService
         ];
 
         try {
-            $response = Http::withoutVerifying()->withToken($token)
+            $response = Http::withOptions(['verify' => !app()->isLocal()])->withToken($token)
                 ->timeout(30)
                 ->post('https://indexing.googleapis.com/v3/urlNotifications:publish', $payload);
 
@@ -261,7 +261,7 @@ class GoogleIndexingService
         $token = $this->authService->getAccessToken();
         $encodedUrl = urlencode($url);
 
-        $response = Http::withoutVerifying()->withToken($token)
+        $response = Http::withOptions(['verify' => !app()->isLocal()])->withToken($token)
             ->timeout(30)
             ->get("https://indexing.googleapis.com/v3/urlNotifications/metadata?url={$encodedUrl}");
 
@@ -288,7 +288,7 @@ class GoogleIndexingService
             }
 
             $encodedUrl = urlencode($testUrl);
-            $response = Http::withoutVerifying()->withToken($token)
+            $response = Http::withOptions(['verify' => !app()->isLocal()])->withToken($token)
                 ->timeout(20)
                 ->get("https://indexing.googleapis.com/v3/urlNotifications/metadata?url={$encodedUrl}");
 

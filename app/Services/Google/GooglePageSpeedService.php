@@ -134,7 +134,7 @@ class GooglePageSpeedService
         $maxAttempts = 2;
         $response = null;
         for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
-            $response = Http::withoutVerifying()
+            $response = Http::withOptions(['verify' => !app()->isLocal()])
                 ->timeout(100) // PageSpeed emulation can take 25-45 seconds
                 ->get($fullApiUrl);
 

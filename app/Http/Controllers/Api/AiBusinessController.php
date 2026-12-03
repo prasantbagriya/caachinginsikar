@@ -1018,14 +1018,15 @@ CRITICAL ACCURACY & NO-HALLUCINATION RULES:
    - Do NOT write multiple paragraphs, bullet points, or lengthy text in this field.
 
 3. LONG DETAILED DESCRIPTION ("detailed_description"):
-   - MUST be a DEEP, EXHAUSTIVE, multi-section rich text HTML guide (500 to 900+ words) using <h3>, <p>, <ul>, <li>, and <strong> tags.
+   - MUST be a thorough, grounded, human-written HTML guide (500 to 900+ words) using <h3>, <p>, <ul>, <li>, and <strong> tags.
+   - Write like an honest local education researcher, NOT a marketing brochure. Avoid hype adjectives ("world-class", "unmatched", "cutting-edge", "robust", "seamless", "elevate", "testament", "delve", "moreover", "furthermore"). Use natural contractions and varied sentence lengths.
    - Must cover in detail:
-     * <h3>About {$name}</h3>: In-depth founding history, educational philosophy, leadership, and institutional vision.
-     * <h3>Academic Pedagogy & Teaching Methodology</h3>: Step-by-step classroom structure, Daily Practice Problems (DPPs), periodic computer-based test series, micro-analysis of student mistakes, and study material.
-     * <h3>Faculty Credentials & Doubt-Resolution Counters</h3>: Highly qualified permanent faculty panel (IITians/NITians/Doctors), teacher-student mentorship ratio, and dedicated post-class individual doubt-clearing sessions.
-     * <h3>Campus Infrastructure & Digital Testing Labs</h3>: Air-conditioned smart multimedia classrooms, biometric attendance, computerized testing labs, and high-resource library reading rooms.
-     * <h3>Separate Boys & Girls Hostels & Mess Facilities</h3>: Clean hygienic mess serving nutritious meals, air-cooled rooms, resident wardens, 24/7 CCTV security, medical emergency tie-ups, and supervised self-study hours.
-     * <h3>Proven Selections, Top AIR Ranks & Scholarship Admission Test</h3>: Outstanding recent year-on-year JEE/NEET selection statistics, top All India Ranks, scholarship admission tests (concessions up to 90%), and admission helpline procedures.
+     * <h3>About {$name}</h3>: Founding background, what the institute actually focuses on, and who it suits best.
+     * <h3>Academic Pedagogy & Teaching Methodology</h3>: Classroom schedule, Daily Practice Problems (DPPs), test series frequency, mistake-analysis, and study material.
+     * <h3>Faculty & Doubt-Resolution</h3>: Core faculty background, mentorship ratio, and how post-class doubt counters actually work.
+     * <h3>Campus Infrastructure & Testing Labs</h3>: Classrooms, attendance tracking, CBT labs, and library/self-study spaces.
+     * <h3>Hostel & Mess Facilities</h3>: Hostel setup, mess standards, wardens, security, and study-hour discipline.
+     * <h3>Selections, Results & Scholarship Tests</h3>: Verified JEE/NEET/Board outcomes, scholarship test details, and admission process.
 
 4. OFFICIAL HANDLES & REAL CONTACTS:
    - Official website domain (must start with https://). If not found, return empty string ("").
@@ -1090,17 +1091,21 @@ PROMPT;
         ]);
 
         $payload = [
+            'systemInstruction' => [
+                'parts' => [['text' => "You are a candid, fact-driven Indian education researcher. Write in clear, natural, human prose—never marketing-brochure fluff or AI clichés ('world-class', 'cutting-edge', 'delve', 'testament', 'moreover', 'furthermore', 'seamless')."]]
+            ],
             'contents' => [
                 ['parts' => [['text' => $prompt]]]
             ],
             'generationConfig' => [
-                'responseMimeType' => 'application/json'
+                'responseMimeType' => 'application/json',
+                'temperature' => 0.65,
             ]
         ];
 
         foreach ($candidateModels as $model) {
             try {
-                $response = Http::withoutVerifying()
+                $response = Http::withOptions(['verify' => !app()->isLocal()])
                     ->timeout(8)
                     ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}", $payload);
 

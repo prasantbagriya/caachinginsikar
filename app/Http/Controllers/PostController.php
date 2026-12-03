@@ -177,10 +177,15 @@ class PostController extends Controller
             ->get();
 
         $userCommentVotes = [];
-        if (auth()->check()) {
+        if (auth()->check() && $comments->isNotEmpty()) {
+            $commentIds = $comments->pluck('id')
+                ->merge($comments->flatMap(fn ($c) => $c->replies->pluck('id')))
+                ->all();
+
             $userCommentVotes = \Illuminate\Support\Facades\DB::table('votes')
                 ->where('user_id', auth()->id())
                 ->where('votable_type', \App\Models\Comment::class)
+                ->whereIn('votable_id', $commentIds)
                 ->pluck('value', 'votable_id')
                 ->toArray();
         }
@@ -295,7 +300,7 @@ class PostController extends Controller
         }
 
         $post->delete();
-        return redirect()->route('feed');
+        return redirect()->route('community.feed');
     }
 
     public function uploadImage(Request $request)

@@ -264,7 +264,13 @@ class SearchConsoleController extends Controller
             return $this->handleGoogleUserLogin($code, $redirectUri);
         }
 
-        // FLOW 2: Admin connecting Google Search Console API
+        // FLOW 2: Admin connecting Google Search Console API (must be authenticated admin)
+        $authUser = auth()->user();
+        $isAdmin = $authUser && ($authUser->is_admin || in_array($authUser->role, ['admin', 'super_admin'], true));
+        if (!$isAdmin) {
+            return redirect()->route('login')->withErrors(['email' => 'Admin authentication is required to connect Google Search Console.']);
+        }
+
         try {
             try {
                 $this->authService->handleCallback($code, $redirectUri);
@@ -301,7 +307,7 @@ class SearchConsoleController extends Controller
 
         try {
             // 1. Exchange code for access token
-            $tokenRes = \Illuminate\Support\Facades\Http::withoutVerifying()->asForm()->post('https://oauth2.googleapis.com/token', [
+            $tokenRes = \Illuminate\Support\Facades\Http::withOptions(['verify' => !app()->isLocal()])->asForm()->post('https://oauth2.googleapis.com/token', [
                 'code' => $code,
                 'client_id' => $clientId,
                 'client_secret' => $clientSecret,
@@ -315,7 +321,7 @@ class SearchConsoleController extends Controller
                     ? str_replace('app.coachingsinsikar.com', 'coachingsinsikar.com', $redirectUri)
                     : str_replace('coachingsinsikar.com', 'app.coachingsinsikar.com', $redirectUri);
 
-                $tokenRes = \Illuminate\Support\Facades\Http::withoutVerifying()->asForm()->post('https://oauth2.googleapis.com/token', [
+                $tokenRes = \Illuminate\Support\Facades\Http::withOptions(['verify' => !app()->isLocal()])->asForm()->post('https://oauth2.googleapis.com/token', [
                     'code' => $code,
                     'client_id' => $clientId,
                     'client_secret' => $clientSecret,
@@ -333,7 +339,7 @@ class SearchConsoleController extends Controller
             $accessToken = $tokenRes->json('access_token');
 
             // 2. Fetch user profile from Google
-            $userInfoRes = \Illuminate\Support\Facades\Http::withoutVerifying()->withToken($accessToken)
+            $userInfoRes = \Illuminate\Support\Facades\Http::withOptions(['verify' => !app()->isLocal()])->withToken($accessToken)
                 ->get('https://www.googleapis.com/oauth2/v3/userinfo');
 
             if (!$userInfoRes->successful()) {

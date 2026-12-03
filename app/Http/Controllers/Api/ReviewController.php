@@ -145,7 +145,8 @@ class ReviewController extends Controller
 
         $isAnonymous = (bool) ($validated['isAnonymous'] ?? false);
         $reviewerName = $isAnonymous ? 'Verified Community Member' : ($validated['reviewerName'] ?? 'Verified User');
-        $isVerifiedPurchase = (bool) ($validated['isVerifiedPurchase'] ?? false);
+        // Never trust client-asserted purchase verification; only admins/moderators or verified proof flows should set this.
+        $isVerifiedPurchase = false;
         $rating = (int) $validated['rating'];
 
         $review = Review::create([

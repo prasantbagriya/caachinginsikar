@@ -71,7 +71,7 @@ class FacebookAuthService
         $redirect = $redirectUri ?: $this->redirectUri;
 
         // 1. Get short-lived user access token
-        $tokenResponse = Http::withoutVerifying()
+        $tokenResponse = Http::withOptions(['verify' => !app()->isLocal()])
             ->timeout(20)
             ->get("https://graph.facebook.com/{$this->graphVersion}/oauth/access_token", [
                 'client_id' => $this->clientId,
@@ -92,7 +92,7 @@ class FacebookAuthService
         $longLivedToken = $this->exchangeForLongLivedToken($shortLivedToken);
 
         // 3. Fetch User Profile
-        $meResponse = Http::withoutVerifying()
+        $meResponse = Http::withOptions(['verify' => !app()->isLocal()])
             ->timeout(20)
             ->get("https://graph.facebook.com/{$this->graphVersion}/me", [
                 'fields' => 'id,name,email,picture.type(large)',
@@ -136,7 +136,7 @@ class FacebookAuthService
      */
     public function exchangeForLongLivedToken(string $shortLivedToken): array
     {
-        $response = Http::withoutVerifying()
+        $response = Http::withOptions(['verify' => !app()->isLocal()])
             ->timeout(20)
             ->get("https://graph.facebook.com/{$this->graphVersion}/oauth/access_token", [
                 'grant_type' => 'fb_exchange_token',
@@ -166,7 +166,7 @@ class FacebookAuthService
      */
     public function syncManagedPages(FacebookAccount $account): array
     {
-        $response = Http::withoutVerifying()
+        $response = Http::withOptions(['verify' => !app()->isLocal()])
             ->timeout(25)
             ->get("https://graph.facebook.com/{$this->graphVersion}/me/accounts", [
                 'fields' => 'id,name,category,access_token,picture{url},fan_count,followers_count',

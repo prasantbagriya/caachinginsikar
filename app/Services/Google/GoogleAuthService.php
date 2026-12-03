@@ -61,7 +61,7 @@ class GoogleAuthService
             throw new Exception("Google Client ID or Client Secret is missing.");
         }
 
-        $response = Http::withoutVerifying()->asForm()->timeout(30)->post('https://oauth2.googleapis.com/token', [
+        $response = Http::withOptions(['verify' => !app()->isLocal()])->asForm()->timeout(30)->post('https://oauth2.googleapis.com/token', [
             'code' => $code,
             'client_id' => $clientId,
             'client_secret' => $clientSecret,
@@ -129,7 +129,7 @@ class GoogleAuthService
         $clientId = $settings->client_id ?: config('services.google.client_id');
         $clientSecret = $settings->client_secret ?: config('services.google.client_secret');
 
-        $response = Http::withoutVerifying()->asForm()->timeout(30)->post('https://oauth2.googleapis.com/token', [
+        $response = Http::withOptions(['verify' => !app()->isLocal()])->asForm()->timeout(30)->post('https://oauth2.googleapis.com/token', [
             'client_id' => $clientId,
             'client_secret' => $clientSecret,
             'refresh_token' => $refreshToken,
@@ -198,7 +198,7 @@ class GoogleAuthService
         $encodedSignature = rtrim(strtr(base64_encode($signature), '+/', '-_'), '=');
         $jwt = "{$signingInput}.{$encodedSignature}";
 
-        $response = Http::withoutVerifying()->asForm()->timeout(30)->post('https://oauth2.googleapis.com/token', [
+        $response = Http::withOptions(['verify' => !app()->isLocal()])->asForm()->timeout(30)->post('https://oauth2.googleapis.com/token', [
             'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
             'assertion' => $jwt,
         ]);

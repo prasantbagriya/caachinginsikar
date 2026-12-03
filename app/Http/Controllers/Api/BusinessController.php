@@ -237,7 +237,7 @@ class BusinessController extends Controller
                 'category' => \Illuminate\Support\Str::slug($validated['category_name']),
                 'category_name' => $validated['category_name'],
                 'description' => $validated['description'],
-                'detailed_description' => $validated['detailed_description'] ?? null,
+                'detailed_description' => !empty($validated['detailed_description']) ? clean($validated['detailed_description']) : null,
                 'phone' => $validated['phone'] ?? null,
                 'email' => $validated['email'] ?? null,
                 'address' => $validated['address'] ?? null,
@@ -360,7 +360,9 @@ class BusinessController extends Controller
                 'category' => \Illuminate\Support\Str::slug($validated['category_name']),
                 'category_name' => $validated['category_name'],
                 'description' => $validated['description'],
-                'detailed_description' => $validated['detailed_description'] ?? $business->detailed_description,
+                'detailed_description' => array_key_exists('detailed_description', $validated) && $validated['detailed_description'] !== null
+                    ? clean($validated['detailed_description'])
+                    : $business->detailed_description,
                 'phone' => $validated['phone'] ?? $business->phone,
                 'email' => $validated['email'] ?? $business->email,
                 'address' => $validated['address'] ?? $business->address,

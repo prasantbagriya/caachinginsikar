@@ -40,7 +40,7 @@ class FacebookGraphService
 
         $endpoint = "https://graph.facebook.com/{$this->graphVersion}/{$pageId}/photos";
 
-        $response = Http::withoutVerifying()
+        $response = Http::withOptions(['verify' => !app()->isLocal()])
             ->timeout(30)
             ->post($endpoint, [
                 'url' => $fullImageUrl,
@@ -91,7 +91,7 @@ class FacebookGraphService
             $payload['link'] = str_starts_with($link, 'http') ? $link : url($link);
         }
 
-        $response = Http::withoutVerifying()->timeout(30)->post($endpoint, $payload);
+        $response = Http::withOptions(['verify' => !app()->isLocal()])->timeout(30)->post($endpoint, $payload);
 
         if (!$response->successful()) {
             $err = $response->json('error.message') ?: $response->body();
@@ -123,7 +123,7 @@ class FacebookGraphService
 
         $endpoint = "https://graph.facebook.com/{$this->graphVersion}/{$pageId}/posts";
 
-        $response = Http::withoutVerifying()
+        $response = Http::withOptions(['verify' => !app()->isLocal()])
             ->timeout(6)
             ->get($endpoint, [
                 'fields' => 'id,message,created_time,full_picture,permalink_url,shares,reactions.summary(total_count),comments.summary(total_count)',
@@ -170,7 +170,7 @@ class FacebookGraphService
 
         $endpoint = "https://graph.facebook.com/{$this->graphVersion}/{$pageId}/insights";
 
-        $response = Http::withoutVerifying()
+        $response = Http::withOptions(['verify' => !app()->isLocal()])
             ->timeout(6)
             ->get($endpoint, [
                 'metric' => 'page_impressions,page_post_engagements,page_views_total',
@@ -213,7 +213,7 @@ class FacebookGraphService
         $token = $page->page_access_token;
         if (empty($token)) return false;
 
-        $response = Http::withoutVerifying()
+        $response = Http::withOptions(['verify' => !app()->isLocal()])
             ->timeout(15)
             ->delete("https://graph.facebook.com/{$this->graphVersion}/{$fbPostId}", [
                 'access_token' => $token,

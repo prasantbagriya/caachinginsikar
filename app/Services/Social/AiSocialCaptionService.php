@@ -49,18 +49,21 @@ class AiSocialCaptionService
         ]));
 
         $payload = [
+            'systemInstruction' => [
+                'parts' => [['text' => "Write like a real human social media editor in Sikar—conversational, direct, and grounded in specifics. Never use robotic AI clichés like 'In today\'s fast-paced world', 'delve', 'unlock', 'elevate', 'game-changer', 'landscape', 'moreover', or 'furthermore'."]]
+            ],
             'contents' => [
                 ['parts' => [['text' => $prompt]]]
             ],
             'generationConfig' => [
-                'temperature' => 0.7,
+                'temperature' => 0.75,
                 'maxOutputTokens' => 1024,
             ]
         ];
 
         foreach ($candidateModels as $model) {
             try {
-                $response = Http::withoutVerifying()
+                $response = Http::withOptions(['verify' => !app()->isLocal()])
                     ->timeout(12)
                     ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}", $payload);
 

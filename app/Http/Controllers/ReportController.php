@@ -34,9 +34,9 @@ class ReportController extends Controller
         }
 
         // Get community id for easy filtering in modqueue
-        $communityId = $validated['reportable_type'] === 'post' 
-            ? $reportable->community_id 
-            : $reportable->post->community_id;
+        $communityId = $validated['reportable_type'] === 'post'
+            ? $reportable->community_id
+            : $reportable->post?->community_id;
 
         Report::create([
             'user_id' => $user->id,

@@ -67,7 +67,7 @@ class LinkedInPublishService
                 if (file_exists($localPath)) {
                     $imageData = file_get_contents($localPath);
                 } else {
-                    $imageData = Http::withoutVerifying()->timeout(20)->get($imageUrl)->body();
+                    $imageData = Http::withOptions(['verify' => !app()->isLocal()])->timeout(20)->get($imageUrl)->body();
                 }
             } else {
                 $localPath = public_path(ltrim($imageUrl, '/'));
@@ -80,7 +80,7 @@ class LinkedInPublishService
                 return false;
             }
 
-            $response = Http::withoutVerifying()
+            $response = Http::withOptions(['verify' => !app()->isLocal()])
                 ->timeout(30)
                 ->withBody($imageData, 'application/octet-stream')
                 ->put($uploadUrl);
