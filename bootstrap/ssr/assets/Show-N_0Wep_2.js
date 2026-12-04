@@ -9,6 +9,16 @@ import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime.js";
 //#region resources/js/Pages/Blog/Show.jsx
 dayjs.extend(relativeTime);
+var toArray = (val) => {
+	if (Array.isArray(val)) return val;
+	if (typeof val === "string") try {
+		const parsed = JSON.parse(val);
+		return Array.isArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
+	return [];
+};
 var responsiveImg = (src, width = 800) => {
 	if (!src || typeof src !== "string") return src;
 	const clean = src.split("?")[0];
@@ -38,7 +48,7 @@ var Image$1 = ({ src, alt, fill, style, sizes, priority, fetchPriority, ...props
 };
 var ShareWidget = ({ url, title, summary }) => {
 	return /* @__PURE__ */ jsxs("div", {
-		className: "hidden md:flex fixed left-4 top-1/2 -translate-y-1/2 z-50 flex-col gap-2 p-2 bg-white dark:bg-zinc-800 shadow-xl rounded-xl border border-gray-200 dark:border-zinc-700",
+		className: "hidden 2xl:flex fixed left-4 top-1/2 -translate-y-1/2 z-50 flex-col gap-2 p-2 bg-white dark:bg-zinc-800 shadow-xl rounded-xl border border-gray-200 dark:border-zinc-700",
 		children: [
 			/* @__PURE__ */ jsx("div", {
 				className: "text-[10px] font-bold text-center text-gray-500 mb-1 uppercase tracking-wider",
@@ -283,7 +293,7 @@ var CommentThread = ({ comment, postId, postAuthorId, auth, userCommentVotes }) 
 								}), /* @__PURE__ */ jsx("button", {
 									type: "submit",
 									disabled: processing || !data.content,
-									className: "px-5 py-2 font-bold text-[14px] bg-rose-600 hover:bg-rose-700 text-white rounded-full transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:hover:scale-100 border-0 outline-none focus:outline-none focus:ring-0 shadow-md shadow-rose-600/20",
+									className: "px-5 py-2 font-bold text-[14px] bg-blue-600 hover:bg-blue-700 text-white rounded-full transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:hover:scale-100 border-0 outline-none focus:outline-none focus:ring-0 shadow-md shadow-blue-600/20",
 									children: "Reply"
 								})]
 							})]
@@ -361,8 +371,15 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 			year: "numeric"
 		});
 	};
+	const basePath = typeof window !== "undefined" && window.BASE_PATH ? window.BASE_PATH : "";
 	const finalCanonicalUrl = post.canonicalUrl || `https://coachingsinsikar.com${post.url_path || "/blog/" + post.slug}`;
 	const displayAuthor = post.author?.toLowerCase() === "prasant" ? "Prashant" : post.author;
+	const keyTakeaways = toArray(post.keyTakeaways);
+	const sources = toArray(post.sources);
+	const corrections = toArray(post.corrections);
+	const tags = toArray(post.tags);
+	const authorAwards = toArray(post.authorAwards);
+	const authorAlumniOf = toArray(post.authorAlumniOf);
 	return /* @__PURE__ */ jsxs("div", {
 		className: "bg-white dark:bg-zinc-950 min-h-screen text-slate-900 dark:text-white transition-colors duration-300",
 		children: [
@@ -382,20 +399,20 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 							className: "mb-8",
 							children: [
 								post.category && /* @__PURE__ */ jsx(Link, {
-									href: `${window.BASE_PATH}/category/${post.category.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
-									className: "text-blue-600 font-bold uppercase tracking-widest text-sm mb-3 block hover:underline",
+									href: `${basePath}/category/${post.category.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+									className: "text-blue-600 dark:text-blue-400 font-bold uppercase tracking-widest text-sm mb-3 block hover:underline",
 									children: post.category
 								}),
 								/* @__PURE__ */ jsx("h1", {
-									className: "text-4xl md:text-5xl font-bold mb-4 text-slate-900 dark:text-white",
+									className: "text-3xl sm:text-4xl md:text-5xl font-bold mb-4 text-slate-900 dark:text-white leading-tight",
 									children: post.title
 								}),
 								post.isSponsored && /* @__PURE__ */ jsx("div", {
-									className: "inline-block px-3 py-1 bg-yellow-100 text-yellow-800 text-xs font-bold uppercase tracking-wider rounded-full mb-6",
+									className: "inline-block px-3 py-1 bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 text-xs font-bold uppercase tracking-wider rounded-full mb-6",
 									children: "Sponsored Content"
 								}),
 								/* @__PURE__ */ jsxs("div", {
-									className: "flex flex-row items-center justify-between gap-2 sm:gap-4 mb-8 p-3 sm:p-4 border border-black dark:border-white rounded-lg bg-white dark:bg-zinc-900",
+									className: "flex flex-row items-center justify-between gap-2 sm:gap-4 mb-8 p-3 sm:p-4 border border-slate-200 dark:border-zinc-800 rounded-xl bg-slate-50/70 dark:bg-zinc-900/80 shadow-xs",
 									children: [/* @__PURE__ */ jsxs("div", {
 										className: "flex items-center gap-3 sm:gap-4 text-gray-600 min-w-0",
 										children: [post.authorImage && /* @__PURE__ */ jsx("img", {
@@ -411,7 +428,7 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 											className: "truncate",
 											children: [
 												/* @__PURE__ */ jsx(Link, {
-													href: window.BASE_PATH + "/author/" + (post.author ? post.author.toLowerCase().replace(/[^a-z0-9]+/g, "-") : ""),
+													href: `${basePath}/author/${post.author ? post.author.toLowerCase().replace(/[^a-z0-9]+/g, "-") : ""}`,
 													className: "font-semibold text-base sm:text-lg text-slate-800 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 hover:underline truncate block",
 													children: displayAuthor
 												}),
@@ -419,7 +436,7 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 													className: "text-xs sm:text-sm font-medium text-slate-500 dark:text-zinc-400 truncate",
 													children: post.authorJobTitle
 												}),
-												post.authorAwards && post.authorAwards.length > 0 && /* @__PURE__ */ jsxs("p", {
+												authorAwards.length > 0 && /* @__PURE__ */ jsxs("p", {
 													className: "text-[10px] sm:text-xs font-semibold text-amber-600 dark:text-amber-500 mt-0.5 flex items-center gap-1 truncate",
 													children: [/* @__PURE__ */ jsxs("svg", {
 														xmlns: "http://www.w3.org/2000/svg",
@@ -440,14 +457,14 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 													}), /* @__PURE__ */ jsxs("span", {
 														className: "truncate",
 														children: [
-															post.authorAwards[0],
+															authorAwards[0],
 															" ",
-															post.authorAwards.length > 1 ? `+${post.authorAwards.length - 1}` : ""
+															authorAwards.length > 1 ? `+${authorAwards.length - 1}` : ""
 														]
 													})]
 												}),
 												/* @__PURE__ */ jsx("p", {
-													className: "text-[10px] sm:text-xs text-slate-600 dark:text-zinc-500 mt-0.5 sm:mt-1",
+													className: "text-[10px] sm:text-xs text-slate-600 dark:text-zinc-400 mt-0.5 sm:mt-1",
 													children: formatDate(post.date)
 												})
 											]
@@ -577,10 +594,10 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 								}, item.id))
 							})]
 						}),
-						post.keyTakeaways && post.keyTakeaways.length > 0 && /* @__PURE__ */ jsxs("div", {
-							className: "bg-amber-50 border border-amber-200 rounded-xl p-6 mb-10 shadow-sm",
+						keyTakeaways.length > 0 && /* @__PURE__ */ jsxs("div", {
+							className: "bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 rounded-xl p-6 mb-10 shadow-sm",
 							children: [/* @__PURE__ */ jsxs("h2", {
-								className: "text-xl font-bold mb-4 text-amber-900 flex items-center gap-2",
+								className: "text-xl font-bold mb-4 text-amber-900 dark:text-amber-200 flex items-center gap-2",
 								children: [/* @__PURE__ */ jsxs("svg", {
 									xmlns: "http://www.w3.org/2000/svg",
 									width: "20",
@@ -595,9 +612,9 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 								}), "Key Takeaways"]
 							}), /* @__PURE__ */ jsx("ul", {
 								className: "space-y-3",
-								children: post.keyTakeaways.map((takeaway, index) => /* @__PURE__ */ jsxs("li", {
-									className: "flex gap-3 text-amber-800",
-									children: [/* @__PURE__ */ jsx("div", { className: "mt-1 w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" }), /* @__PURE__ */ jsx("span", { children: takeaway })]
+								children: keyTakeaways.map((takeaway, index) => /* @__PURE__ */ jsxs("li", {
+									className: "flex gap-3 text-amber-800 dark:text-amber-100/90",
+									children: [/* @__PURE__ */ jsx("div", { className: "mt-1.5 w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" }), /* @__PURE__ */ jsx("span", { children: takeaway })]
 								}, index))
 							})]
 						}),
@@ -606,55 +623,55 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 							className: "prose prose-lg dark:prose-invert max-w-none prose-blue dark:[&_p]:!text-zinc-300 dark:[&_span]:!text-zinc-300 dark:[&_li]:!text-zinc-300 dark:[&_h1]:!text-zinc-100 dark:[&_h2]:!text-zinc-100 dark:[&_h3]:!text-zinc-100 dark:[&_h4]:!text-zinc-100 dark:[&_strong]:!text-zinc-200 dark:[&_a]:!text-blue-400",
 							dangerouslySetInnerHTML: { __html: processedContent }
 						}),
-						post.sources && post.sources.length > 0 && /* @__PURE__ */ jsxs("div", {
+						sources.length > 0 && /* @__PURE__ */ jsxs("div", {
 							className: "mt-12 pt-8 border-t border-slate-200 dark:border-zinc-800",
 							children: [/* @__PURE__ */ jsx("h3", {
 								className: "text-lg font-bold text-slate-800 dark:text-white mb-4",
 								children: "Sources & References"
 							}), /* @__PURE__ */ jsx("ul", {
 								className: "space-y-2 text-sm text-slate-600 dark:text-zinc-400",
-								children: post.sources.map((source, idx) => /* @__PURE__ */ jsxs("li", { children: [/* @__PURE__ */ jsxs("span", {
+								children: sources.map((source, idx) => /* @__PURE__ */ jsxs("li", { children: [/* @__PURE__ */ jsxs("span", {
 									className: "mr-2 text-slate-500 dark:text-zinc-500",
 									children: [
 										"[",
 										idx + 1,
 										"]"
 									]
-								}), source.url ? /* @__PURE__ */ jsx("a", {
+								}), typeof source === "string" ? /* @__PURE__ */ jsx("span", { children: source }) : source?.url ? /* @__PURE__ */ jsx("a", {
 									href: source.url,
 									target: "_blank",
 									rel: "nofollow noreferrer",
 									className: "hover:text-blue-600 dark:hover:text-blue-400 hover:underline",
 									children: source.title || source.url
-								}) : /* @__PURE__ */ jsx("span", { children: source.title })] }, idx))
+								}) : /* @__PURE__ */ jsx("span", { children: source?.title || "" })] }, idx))
 							})]
 						}),
-						post.corrections && post.corrections.length > 0 && /* @__PURE__ */ jsxs("div", {
-							className: "mt-8 p-6 bg-slate-50 border border-slate-200 rounded-xl",
+						corrections.length > 0 && /* @__PURE__ */ jsxs("div", {
+							className: "mt-8 p-6 bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl",
 							children: [/* @__PURE__ */ jsx("h3", {
-								className: "text-md font-bold text-slate-700 mb-3",
+								className: "text-md font-bold text-slate-700 dark:text-zinc-200 mb-3",
 								children: "Corrections & Updates"
 							}), /* @__PURE__ */ jsx("ul", {
-								className: "space-y-3 text-sm text-slate-600",
-								children: post.corrections.map((corr, idx) => /* @__PURE__ */ jsxs("li", {
+								className: "space-y-3 text-sm text-slate-600 dark:text-zinc-400",
+								children: corrections.map((corr, idx) => /* @__PURE__ */ jsxs("li", {
 									className: "flex flex-col sm:flex-row gap-2",
 									children: [/* @__PURE__ */ jsxs("span", {
-										className: "font-semibold text-slate-800 shrink-0",
+										className: "font-semibold text-slate-800 dark:text-zinc-200 shrink-0",
 										children: [formatDate(corr.date), ":"]
 									}), /* @__PURE__ */ jsx("span", { children: corr.note })]
 								}, idx))
 							})]
 						}),
-						post.tags && post.tags.length > 0 && /* @__PURE__ */ jsx("div", {
+						tags.length > 0 && /* @__PURE__ */ jsx("div", {
 							className: "mt-8 flex flex-wrap gap-2",
-							children: post.tags.map((tag, idx) => /* @__PURE__ */ jsxs(Link, {
-								href: `${window.BASE_PATH}/category/${tag.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+							children: tags.map((tag, idx) => /* @__PURE__ */ jsxs(Link, {
+								href: `${basePath}/category/${String(tag).toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
 								className: "px-4 py-2 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-lg text-sm font-medium hover:bg-slate-200 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 transition-colors",
 								children: ["#", tag]
 							}, idx))
 						}),
 						/* @__PURE__ */ jsxs("div", {
-							className: "md:hidden mt-8 p-4 bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl flex items-center justify-between gap-3 flex-wrap",
+							className: "2xl:hidden mt-8 p-4 bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl flex items-center justify-between gap-3 flex-wrap",
 							children: [/* @__PURE__ */ jsx("span", {
 								className: "text-xs font-bold text-slate-700 dark:text-zinc-300 uppercase tracking-wider",
 								children: "Share this article:"
@@ -741,7 +758,7 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 													className: "text-sm font-semibold text-slate-700 dark:text-zinc-300",
 													children: [post.authorExperienceYears, "+ Years"]
 												})] }),
-												post.authorAwards && post.authorAwards.length > 0 && /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("span", {
+												authorAwards.length > 0 && /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("span", {
 													className: "block text-xs font-bold text-slate-600 dark:text-zinc-500 uppercase tracking-wider mb-1",
 													children: "Awards"
 												}), /* @__PURE__ */ jsxs("div", {
@@ -763,17 +780,17 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 																r: "6"
 															}), /* @__PURE__ */ jsx("path", { d: "M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" })]
 														}),
-														post.authorAwards[0],
+														authorAwards[0],
 														" ",
-														post.authorAwards.length > 1 ? `+${post.authorAwards.length - 1}` : ""
+														authorAwards.length > 1 ? `+${authorAwards.length - 1}` : ""
 													]
 												})] }),
-												post.authorAlumniOf && post.authorAlumniOf.length > 0 && /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("span", {
+												authorAlumniOf.length > 0 && /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("span", {
 													className: "block text-xs font-bold text-slate-600 dark:text-zinc-500 uppercase tracking-wider mb-1",
 													children: "Alumni"
 												}), /* @__PURE__ */ jsx("span", {
 													className: "text-sm font-semibold text-slate-700 dark:text-zinc-300",
-													children: post.authorAlumniOf[0].name
+													children: typeof authorAlumniOf[0] === "string" ? authorAlumniOf[0] : authorAlumniOf[0]?.name || ""
 												})] })
 											]
 										}),
@@ -992,7 +1009,7 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 						}), /* @__PURE__ */ jsx("div", {
 							className: "flex flex-col gap-4",
 							children: recentPosts && recentPosts.map((rp) => /* @__PURE__ */ jsxs(Link, {
-								href: `${window.BASE_PATH}${rp.url_path || "/blog/" + rp.slug}`,
+								href: `${basePath}${rp.url_path || "/blog/" + rp.slug}`,
 								className: "flex gap-4 group bg-white dark:bg-zinc-900 p-3 rounded-xl border border-slate-100 dark:border-zinc-800 shadow-sm hover:shadow-md transition-all",
 								children: [/* @__PURE__ */ jsx("div", {
 									className: "relative w-24 h-20 shrink-0 rounded-lg overflow-hidden border border-slate-100 bg-slate-50",

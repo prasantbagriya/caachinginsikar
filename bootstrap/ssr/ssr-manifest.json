@@ -4,8 +4,8 @@
   ],
   "node_modules/laravel-vite-plugin/inertia-helpers/index.js": [],
   "resources/css/app.css": [
-    "/build/assets/PostForm-CcpSuZ_k.js",
-    "/build/assets/PostForm-C-Sly0vS.css",
+    "/build/assets/PostForm-DpuK3thR.js",
+    "/build/assets/PostForm-A3POkcix.css",
     "/build/assets/outfit-latin-ext-400-normal-5tcqmc2S.woff2",
     "/build/assets/outfit-latin-ext-400-normal-DHm7mdGe.woff",
     "/build/assets/outfit-latin-400-normal-BGsTXAXT.woff2",
@@ -157,8 +157,8 @@
     "/build/assets/Index-C87maKi5.js"
   ],
   "resources/js/Pages/Admin/PostForm.tsx": [
-    "/build/assets/PostForm-CcpSuZ_k.js",
-    "/build/assets/PostForm-C-Sly0vS.css",
+    "/build/assets/PostForm-DpuK3thR.js",
+    "/build/assets/PostForm-A3POkcix.css",
     "/build/assets/outfit-latin-ext-400-normal-5tcqmc2S.woff2",
     "/build/assets/outfit-latin-ext-400-normal-DHm7mdGe.woff",
     "/build/assets/outfit-latin-400-normal-BGsTXAXT.woff2",
@@ -181,10 +181,10 @@
     "/build/assets/outfit-latin-800-normal-BRHLSPcU.woff"
   ],
   "resources/js/Pages/Admin/Posts/Edit.jsx": [
-    "/build/assets/Edit-D6GR9dIk.js"
+    "/build/assets/Edit-Caucqgq9.js"
   ],
   "resources/js/Pages/Admin/Posts/New.jsx": [
-    "/build/assets/New-DwIcMoGt.js"
+    "/build/assets/New-BI8UPes2.js"
   ],
   "resources/js/Pages/Admin/SearchConsole/Index.jsx": [
     "/build/assets/Index-B45Dud7u.js"
@@ -250,7 +250,7 @@
     "/build/assets/Index-DohMttE0.js"
   ],
   "resources/js/Pages/Blog/Show.jsx": [
-    "/build/assets/Show-BkZu9_4f.js"
+    "/build/assets/Show-N_0Wep_2.js"
   ],
   "resources/js/Pages/Business/Create.jsx": [
     "/build/assets/Create-CVP5ROiQ.js"
