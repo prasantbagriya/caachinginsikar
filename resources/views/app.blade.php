@@ -264,10 +264,8 @@
                             By <span style="font-weight: 600;">{{ is_array($post['author'] ?? null) ? ($post['author']['name'] ?? 'CoachingsinSikar') : ($post['author'] ?? 'CoachingsinSikar') }}</span> • {{ $date }}
                         </div>
 
-                        @if($coverImage)
-                            <img src="{{ $coverImage }}" alt="{{ $post['title'] ?? 'Blog Image' }}" style="width: 100%; border-radius: 12px; margin-bottom: 40px; aspect-ratio: 16/9; object-fit: cover; background: #e2e8f0;" fetchpriority="high">
-                        @elseif($preloadImage)
-                            <img src="{{ $preloadImage }}" alt="Content Image" style="width: 100%; border-radius: 12px; margin-bottom: 40px; max-height: 500px; object-fit: cover; background: #e2e8f0;" fetchpriority="high">
+                        @if($preloadImage || $coverImage)
+                            <img src="{{ $preloadImage ?: $coverImage }}" alt="{{ $post['title'] ?? 'Blog Image' }}" style="width: 100%; border-radius: 12px; margin-bottom: 40px; aspect-ratio: 1080/630; object-fit: cover; background: #e2e8f0;" fetchpriority="high">
                         @endif
 
                         <div style="font-size: 1.125rem; line-height: 1.8; color: #334155;">

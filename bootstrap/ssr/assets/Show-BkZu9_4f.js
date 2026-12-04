@@ -3,12 +3,18 @@ import { t as GlobalNavbar } from "./GlobalNavbar-C4uM6aFI.js";
 import { t as BlogFooter } from "./BlogFooter-CMQ11mwk.js";
 import { Link, router, useForm, usePage } from "@inertiajs/react";
 import { jsx, jsxs } from "react/jsx-runtime";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { ArrowBigDown, ArrowBigUp, MessageSquare } from "lucide-react";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime.js";
 //#region resources/js/Pages/Blog/Show.jsx
 dayjs.extend(relativeTime);
+var responsiveImg = (src, width = 800) => {
+	if (!src || typeof src !== "string") return src;
+	const clean = src.split("?")[0];
+	if (clean.startsWith("/uploads/") && !clean.toLowerCase().endsWith(".gif") && !clean.toLowerCase().endsWith(".svg")) return `/images/${width}/${clean.slice(9).replace(/^\/+/, "")}`;
+	return src;
+};
 var Image$1 = ({ src, alt, fill, style, sizes, priority, fetchPriority, ...props }) => {
 	return /* @__PURE__ */ jsx("img", {
 		src,
@@ -309,7 +315,26 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 		submitForm(route("post.comment.store", post.id), { onSuccess: () => reset() });
 	};
 	const contentRef = useRef(null);
-	const [toc, setToc] = useState([]);
+	const { toc, processedContent } = useMemo(() => {
+		const html = post?.content || "";
+		const items = [];
+		let idx = 0;
+		return {
+			toc: items,
+			processedContent: html.replace(/<h2([^>]*)>([\s\S]*?)<\/h2>/gi, (match, attrs, inner) => {
+				const idMatch = attrs.match(/\bid=["']([^"']+)["']/i);
+				const id = idMatch ? idMatch[1] : `toc-heading-${idx}`;
+				const text = inner.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").trim();
+				if (text) items.push({
+					id,
+					text
+				});
+				idx += 1;
+				if (idMatch) return match;
+				return `<h2 id="${id}"${attrs}>${inner}</h2>`;
+			})
+		};
+	}, [post?.content]);
 	let seoRating = null;
 	if (post?.seoRating || post?.seo_rating) try {
 		const raw = post.seoRating || post.seo_rating;
@@ -325,17 +350,6 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 			}
 			if (!img.getAttribute("loading")) img.setAttribute("loading", "lazy");
 		});
-		const headings = contentRef.current.querySelectorAll("h2");
-		const tocItems = [];
-		headings.forEach((heading, index) => {
-			const id = `toc-heading-${index}`;
-			heading.id = id;
-			tocItems.push({
-				id,
-				text: heading.textContent
-			});
-		});
-		setToc(tocItems);
 	}, [post]);
 	if (!post) return /* @__PURE__ */ jsx("div", { children: "Post not found" });
 	const formatDate = (dateString) => {
@@ -535,7 +549,9 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 									className: "relative w-full max-w-[800px] mx-auto rounded-xl overflow-hidden mb-8 shadow-lg",
 									style: { aspectRatio: "1080/630" },
 									children: /* @__PURE__ */ jsx(Image$1, {
-										src: post.coverImage,
+										src: responsiveImg(post.coverImage, 800),
+										srcSet: post.coverImage.startsWith("/uploads/") ? `${responsiveImg(post.coverImage, 640)} 640w, ${responsiveImg(post.coverImage, 800)} 800w` : void 0,
+										sizes: "(max-width: 840px) 100vw, 800px",
 										alt: post.title,
 										fill: true,
 										style: { objectFit: "cover" },
@@ -588,7 +604,7 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 						/* @__PURE__ */ jsx("div", {
 							ref: contentRef,
 							className: "prose prose-lg dark:prose-invert max-w-none prose-blue dark:[&_p]:!text-zinc-300 dark:[&_span]:!text-zinc-300 dark:[&_li]:!text-zinc-300 dark:[&_h1]:!text-zinc-100 dark:[&_h2]:!text-zinc-100 dark:[&_h3]:!text-zinc-100 dark:[&_h4]:!text-zinc-100 dark:[&_strong]:!text-zinc-200 dark:[&_a]:!text-blue-400",
-							dangerouslySetInnerHTML: { __html: post.content }
+							dangerouslySetInnerHTML: { __html: processedContent }
 						}),
 						post.sources && post.sources.length > 0 && /* @__PURE__ */ jsxs("div", {
 							className: "mt-12 pt-8 border-t border-slate-200 dark:border-zinc-800",
@@ -981,7 +997,7 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 								children: [/* @__PURE__ */ jsx("div", {
 									className: "relative w-24 h-20 shrink-0 rounded-lg overflow-hidden border border-slate-100 bg-slate-50",
 									children: /* @__PURE__ */ jsx(Image$1, {
-										src: rp.coverImage || "/uploads/read.webp",
+										src: responsiveImg(rp.coverImage || "/uploads/read.webp", 192),
 										alt: rp.title,
 										fill: true,
 										style: { objectFit: "cover" },

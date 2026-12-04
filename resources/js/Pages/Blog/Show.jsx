@@ -1,13 +1,22 @@
 import { Head, Link, useForm, router, usePage } from '@inertiajs/react';
 import GlobalNavbar from '../../NextComponents/GlobalNavbar';
 import BlogFooter from '../../NextComponents/BlogFooter';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import SeoMeta from '../../NextComponents/SeoMeta';
 import { ArrowBigUp, ArrowBigDown, MessageSquare } from 'lucide-react';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 
 dayjs.extend(relativeTime);
+const responsiveImg = (src, width = 800) => {
+    if (!src || typeof src !== 'string') return src;
+    const clean = src.split('?')[0];
+    if (clean.startsWith('/uploads/') && !clean.toLowerCase().endsWith('.gif') && !clean.toLowerCase().endsWith('.svg')) {
+        return `/images/${width}/${clean.slice('/uploads/'.length).replace(/^\/+/, '')}`;
+    }
+    return src;
+};
+
 // Polyfill for Next.js Image
 const Image = ({ src, alt, fill, style, sizes, priority, fetchPriority, ...props }) => {
     const imgStyle = fill ? { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%', ...style } : style;
@@ -184,7 +193,24 @@ export default function Show({ post, recentPosts, meta, comments = [], userComme
         });
     };
     const contentRef = useRef(null);
-    const [toc, setToc] = useState([]);
+
+    const { toc, processedContent } = useMemo(() => {
+        const html = post?.content || '';
+        const items = [];
+        let idx = 0;
+        const updatedHtml = html.replace(/<h2([^>]*)>([\s\S]*?)<\/h2>/gi, (match, attrs, inner) => {
+            const idMatch = attrs.match(/\bid=["']([^"']+)["']/i);
+            const id = idMatch ? idMatch[1] : `toc-heading-${idx}`;
+            const text = inner.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').trim();
+            if (text) {
+                items.push({ id, text });
+            }
+            idx += 1;
+            if (idMatch) return match;
+            return `<h2 id="${id}"${attrs}>${inner}</h2>`;
+        });
+        return { toc: items, processedContent: updatedHtml };
+    }, [post?.content]);
 
     let seoRating = null;
     if (post?.seoRating || post?.seo_rating) {
@@ -209,16 +235,6 @@ export default function Show({ post, recentPosts, meta, comments = [], userComme
                 img.setAttribute('loading', 'lazy');
             }
         });
-
-        // Generate Table of Contents
-        const headings = contentRef.current.querySelectorAll('h2');
-        const tocItems = [];
-        headings.forEach((heading, index) => {
-            const id = `toc-heading-${index}`;
-            heading.id = id;
-            tocItems.push({ id, text: heading.textContent });
-        });
-        setToc(tocItems);
     }, [post]);
 
     if (!post) return <div>Post not found</div>;
@@ -325,7 +341,15 @@ export default function Show({ post, recentPosts, meta, comments = [], userComme
 
                         {post.coverImage && (
                             <div className="relative w-full max-w-[800px] mx-auto rounded-xl overflow-hidden mb-8 shadow-lg" style={{ aspectRatio: '1080/630' }}>
-                                <Image src={post.coverImage} alt={post.title} fill style={{ objectFit: 'cover' }} priority={true} />
+                                <Image
+                                    src={responsiveImg(post.coverImage, 800)}
+                                    srcSet={post.coverImage.startsWith('/uploads/') ? `${responsiveImg(post.coverImage, 640)} 640w, ${responsiveImg(post.coverImage, 800)} 800w` : undefined}
+                                    sizes="(max-width: 840px) 100vw, 800px"
+                                    alt={post.title}
+                                    fill
+                                    style={{ objectFit: 'cover' }}
+                                    priority={true}
+                                />
                             </div>
                         )}
                     </header>
@@ -368,7 +392,7 @@ export default function Show({ post, recentPosts, meta, comments = [], userComme
                     <div 
                         ref={contentRef}
                         className="prose prose-lg dark:prose-invert max-w-none prose-blue dark:[&_p]:!text-zinc-300 dark:[&_span]:!text-zinc-300 dark:[&_li]:!text-zinc-300 dark:[&_h1]:!text-zinc-100 dark:[&_h2]:!text-zinc-100 dark:[&_h3]:!text-zinc-100 dark:[&_h4]:!text-zinc-100 dark:[&_strong]:!text-zinc-200 dark:[&_a]:!text-blue-400"
-                        dangerouslySetInnerHTML={{ __html: post.content }}
+                        dangerouslySetInnerHTML={{ __html: processedContent }}
                     />
 
                     {/* Sources */}
@@ -572,7 +596,7 @@ export default function Show({ post, recentPosts, meta, comments = [], userComme
                             {recentPosts && recentPosts.map((rp) => (
                                 <Link key={rp.id} href={`${window.BASE_PATH}${rp.url_path || '/blog/'+rp.slug}`} className="flex gap-4 group bg-white dark:bg-zinc-900 p-3 rounded-xl border border-slate-100 dark:border-zinc-800 shadow-sm hover:shadow-md transition-all">
                                     <div className="relative w-24 h-20 shrink-0 rounded-lg overflow-hidden border border-slate-100 bg-slate-50">
-                                        <Image src={rp.coverImage || '/uploads/read.webp'} alt={rp.title} fill style={{ objectFit: 'cover' }} className="transition-transform duration-300 group-hover:scale-105" />
+                                        <Image src={responsiveImg(rp.coverImage || '/uploads/read.webp', 192)} alt={rp.title} fill style={{ objectFit: 'cover' }} className="transition-transform duration-300 group-hover:scale-105" />
                                     </div>
                                     <div className="flex flex-col justify-center">
                                         <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">{rp.category}</span>

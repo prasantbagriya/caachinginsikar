@@ -578,7 +578,12 @@ class BlogController extends Controller
 
         $preloadImage = null;
         if (!empty($post->coverImage)) {
-            $preloadImage = str_starts_with($post->coverImage, 'http') ? $post->coverImage : url($post->coverImage);
+            $coverPath = parse_url($post->coverImage, PHP_URL_PATH) ?: $post->coverImage;
+            if (str_starts_with($coverPath, '/uploads/') && !str_ends_with(strtolower($coverPath), '.gif') && !str_ends_with(strtolower($coverPath), '.svg')) {
+                $preloadImage = url('/images/800/' . ltrim(substr($coverPath, strlen('/uploads/')), '/'));
+            } else {
+                $preloadImage = str_starts_with($post->coverImage, 'http') ? $post->coverImage : url($post->coverImage);
+            }
         }
         
         // Always optimize the first image in the content for LCP (SSR HTML)
