@@ -665,7 +665,7 @@ function Show({ post, recentPosts, meta, comments = [], userCommentVotes = {} })
 						tags.length > 0 && /* @__PURE__ */ jsx("div", {
 							className: "mt-8 flex flex-wrap gap-2",
 							children: tags.map((tag, idx) => /* @__PURE__ */ jsxs(Link, {
-								href: `${basePath}/category/${String(tag).toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+								href: `${basePath}/search?q=${encodeURIComponent(String(tag))}`,
 								className: "px-4 py-2 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-lg text-sm font-medium hover:bg-slate-200 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 transition-colors",
 								children: ["#", tag]
 							}, idx))
