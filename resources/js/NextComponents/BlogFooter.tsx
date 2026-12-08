@@ -75,14 +75,14 @@ function FooterCore({ global_nav: passedNav }: { global_nav?: any }) {
 
             <div className="flex flex-wrap gap-2.5 sm:gap-3">
               {[
-                { Icon: Facebook, url: 'https://www.facebook.com/coachingsinsikar' },
-                { Icon: Twitter, url: 'https://x.com/coachingsinsikar' },
-                { Icon: Instagram, url: 'https://www.instagram.com/coachingsinsikar' },
-                { Icon: Youtube, url: 'https://www.youtube.com/@coachingsinsikar' },
-                { Icon: Linkedin, url: 'https://www.linkedin.com/company/coachingsinsikar' },
-                { Icon: Pinterest, url: 'https://pin.it/3kdqaG0KN' }
-              ].map(({ Icon, url }, i) => (
-                <a key={i} href={url} target="_blank" rel="noopener noreferrer" aria-label={`Visit our ${url.split('.')[1] || 'social'} page`} className="w-10 h-10 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300 hover:text-white hover:bg-blue-600 hover:border-blue-500 transition-all duration-300 shadow-sm hover:shadow-blue-500/20 hover:-translate-y-1">
+                { Icon: Facebook, label: 'Facebook', url: 'https://www.facebook.com/coachingsinsikar' },
+                { Icon: Twitter, label: 'X (Twitter)', url: 'https://x.com/coachingsinsikar' },
+                { Icon: Instagram, label: 'Instagram', url: 'https://www.instagram.com/coachingsinsikar' },
+                { Icon: Youtube, label: 'YouTube', url: 'https://www.youtube.com/@coachingsinsikar' },
+                { Icon: Linkedin, label: 'LinkedIn', url: 'https://www.linkedin.com/company/coachingsinsikar' },
+                { Icon: Pinterest, label: 'Pinterest', url: 'https://pin.it/3kdqaG0KN' }
+              ].map(({ Icon, label, url }, i) => (
+                <a key={i} href={url} target="_blank" rel="noopener noreferrer" aria-label={`Visit our ${label} page`} className="w-10 h-10 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300 hover:text-white hover:bg-blue-600 hover:border-blue-500 transition-all duration-300 shadow-sm hover:shadow-blue-500/20 hover:-translate-y-1">
                   <Icon className="w-4 h-4" />
                 </a>
               ))}
