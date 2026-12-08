@@ -1,4 +1,8 @@
 User-agent: *
+Disallow: /admin
+Disallow: /login
+Disallow: /register
+Disallow: /api/
 Disallow: /submit
 Disallow: /settings
 Disallow: /modqueue
@@ -6,3 +10,4 @@ Disallow: /dashboard
 Disallow: /profile
 
 Sitemap: https://coachingsinsikar.com/sitemap.xml
+Sitemap: https://coachingsinsikar.com/news-sitemap.xml
