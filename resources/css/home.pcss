@@ -30,7 +30,7 @@
 @layer base {
   ::selection { background: rgba(37, 99, 235, 0.2); color: var(--primary); }
   *, *::before, *::after { box-sizing: border-box; }
-  *:focus, button { outline: none !important; }
+  *:focus:not(:focus-visible), button:not(:focus-visible) { outline: none !important; }
   button { border: none; font-family: inherit; }
 
   html {
@@ -62,8 +62,8 @@
   a:focus-visible,
   button:focus-visible,
   [role="button"]:focus-visible {
-    outline: 2px solid #2563eb;
-    outline-offset: 2px;
+    outline: 2px solid #2563eb !important;
+    outline-offset: 2px !important;
   }
   img, video, iframe, canvas, svg { max-width: 100%; height: auto; display: block; }
   h1, h2, h3, h4, h5, h6 {
