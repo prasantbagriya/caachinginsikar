@@ -698,29 +698,52 @@ class AiBusinessController extends Controller
                 }
             }
 
-            // 8. Physical Address from JSON-LD Schema
+            // 8. Structured Telephone, Email & Physical Address from JSON-LD Schema (handles React/Vite/Next SPAs)
             if (preg_match_all('/<script[^>]*type=["\']application\/ld\+json["\'][^>]*>(.*?)<\/script>/is', $sourceHtml, $jsonMatches)) {
+                $jsonPhones = [];
+                $jsonEmails = [];
+                $walkLd = function ($node) use (&$walkLd, &$jsonPhones, &$jsonEmails, &$address, $normalizePhone, $filterEmail): void {
+                    if (!is_array($node)) {
+                        return;
+                    }
+                    foreach ($node as $key => $val) {
+                        $k = strtolower((string) $key);
+                        if ($k === 'telephone' && is_string($val)) {
+                            $norm = $normalizePhone($val);
+                            if ($norm) $jsonPhones[] = $norm;
+                        } elseif ($k === 'email' && is_string($val)) {
+                            $cleanEm = $filterEmail(preg_replace('/^mailto:/i', '', trim($val)) ?? '');
+                            if ($cleanEm) $jsonEmails[] = $cleanEm;
+                        } elseif ($k === 'address' && empty($address)) {
+                            if (is_array($val)) {
+                                $parts = array_filter([
+                                    $val['streetAddress'] ?? '',
+                                    $val['addressLocality'] ?? '',
+                                    $val['addressRegion'] ?? '',
+                                    $val['postalCode'] ?? '',
+                                ]);
+                                if (!empty($parts)) {
+                                    $address = trim(html_entity_decode(implode(', ', $parts), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                                }
+                            } elseif (is_string($val)) {
+                                $address = trim(html_entity_decode($val, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                            }
+                        } elseif (is_array($val)) {
+                            $walkLd($val);
+                        }
+                    }
+                };
                 foreach ($jsonMatches[1] as $block) {
                     $json = json_decode(trim($block), true);
                     if (is_array($json)) {
-                        $items = isset($json['@graph']) && is_array($json['@graph']) ? $json['@graph'] : (isset($json[0]) && is_array($json[0]) ? $json : [$json]);
-                        foreach ($items as $item) {
-                            if (is_array($item) && isset($item['address'])) {
-                                $addr = $item['address'];
-                                if (is_array($addr)) {
-                                    $parts = array_filter([
-                                        $addr['streetAddress'] ?? '',
-                                        $addr['addressLocality'] ?? '',
-                                        $addr['addressRegion'] ?? '',
-                                        $addr['postalCode'] ?? '',
-                                    ]);
-                                    $address = trim(html_entity_decode(implode(', ', $parts), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-                                } elseif (is_string($addr)) {
-                                    $address = trim(html_entity_decode($addr, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-                                }
-                            }
-                        }
+                        $walkLd($json);
                     }
+                }
+                if (!empty($jsonPhones)) {
+                    $phones = array_merge($jsonPhones, $phones);
+                }
+                if (!empty($jsonEmails)) {
+                    $emails = array_merge($jsonEmails, $emails);
                 }
             }
 
