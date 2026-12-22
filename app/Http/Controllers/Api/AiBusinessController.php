@@ -105,6 +105,8 @@ class AiBusinessController extends Controller
     public function research(Request $request)
     {
         try {
+            @set_time_limit(120);
+
             $validated = $request->validate([
                 'name' => 'required|string|max:255',
                 'city' => 'nullable|string|max:100',
@@ -119,118 +121,79 @@ class AiBusinessController extends Controller
             $inputWebsite = trim($validated['website'] ?? '');
             $extraNotes = trim($validated['extra_notes'] ?? '');
 
-            // Distinctive brand markers to prevent cross-institute contamination
-            $cleanName = strtolower(trim(preg_replace('/[^a-zA-Z0-9\s]/', ' ', $name)));
-            $tokens = array_filter(explode(' ', $cleanName), fn($t) => strlen($t) >= 3);
-            $distinctBrands = ['prince', 'pcp', 'matrix', 'gurukripa', 'allen', 'clc', 'aakash', 'navjeevan', 'kautilya', 'daffodils', 'bharti'];
-
             // If user supplied a website, verify it does not belong to a completely different institute
-            if (!empty($inputWebsite)) {
-                $parsedHost = strtolower(parse_url($inputWebsite, PHP_URL_HOST) ?? '');
-                $parsedHost = preg_replace('/^www\./i', '', $parsedHost);
-                foreach ($distinctBrands as $brand) {
-                    if (str_contains($parsedHost, $brand) && !in_array($brand, $tokens, true)) {
-                        // Website belongs to a different institute than the one requested (e.g. princeeduhub for matrix)
-                        $inputWebsite = '';
-                        break;
-                    }
-                }
+            if (!empty($inputWebsite) && !$this->isWebsiteMatchingBrand($inputWebsite, $name)) {
+                $inputWebsite = '';
             }
 
             // Perform live website scraping if user supplied a matching website URL
             $scrapedData = !empty($inputWebsite) ? $this->extractOfficialDataFromWebsite($inputWebsite) : null;
 
-            $result = $this->queryGeminiForBusinessResearch($name, $city, $category, $extraNotes, $scrapedData);
+            $aiMeta = [
+                'source' => 'fallback',
+                'model' => null,
+                'error' => null,
+            ];
+
+            $result = $this->queryGeminiForBusinessResearch(
+                $name,
+                $city,
+                $category,
+                $extraNotes,
+                $scrapedData,
+                $aiMeta
+            );
 
             if ($result && !empty($result['name'])) {
                 // Keep the exact business/institute name provided by the user
                 $result['name'] = $name;
 
-                // Merge real scraped data from target website
-                if (!empty($scrapedData)) {
-                    if (!empty($scrapedData['social'])) {
-                        foreach (['youtube', 'instagram', 'facebook', 'telegram', 'twitter', 'linkedin', 'whatsapp'] as $net) {
-                            if (!empty($scrapedData['social'][$net])) {
-                                $result['social_links'][$net] = $scrapedData['social'][$net];
-                            }
-                        }
-                    }
-                    if (!empty($scrapedData['phones'])) {
-                        $result['phone'] = $scrapedData['phones'][0];
-                        $result['all_phones'] = $scrapedData['phones'];
-                    }
-                    if (!empty($scrapedData['emails'])) {
-                        $result['email'] = $scrapedData['emails'][0];
-                        $result['all_emails'] = $scrapedData['emails'];
-                    }
-                    if (!empty($scrapedData['address'])) {
-                        $result['address'] = $scrapedData['address'];
-                    }
-                    if (!empty($scrapedData['logo_url'])) {
-                        $result['logo_url'] = $scrapedData['logo_url'];
-                    }
-                    if (!empty($scrapedData['cover_image_url'])) {
-                        $result['cover_image_url'] = $scrapedData['cover_image_url'];
-                    }
-                }
-
-                // If the discovered result has a website and we haven't scraped any website yet, scrape the discovered website
+                // Only scrape discovered website if queryGemini didn't already scrape it
                 $discoveredWebsite = !empty($inputWebsite) ? $inputWebsite : (!empty($result['website']) ? $result['website'] : null);
-                if ($discoveredWebsite) {
-                    $dHost = strtolower(parse_url($discoveredWebsite, PHP_URL_HOST) ?? '');
-                    $dHost = preg_replace('/^www\./i', '', $dHost);
-                    foreach ($distinctBrands as $brand) {
-                        if (str_contains($dHost, $brand) && !in_array($brand, $tokens, true)) {
-                            $discoveredWebsite = null;
-                            break;
-                        }
+                if ($discoveredWebsite && !$this->isWebsiteMatchingBrand($discoveredWebsite, $name)) {
+                    $discoveredWebsite = null;
+                    if (empty($inputWebsite)) {
+                        $result['website'] = '';
                     }
                 }
 
                 if ($discoveredWebsite && empty($scrapedData)) {
                     $postScrape = $this->extractOfficialDataFromWebsite($discoveredWebsite);
                     if ($postScrape) {
-                        if (!empty($postScrape['social'])) {
-                            foreach (['youtube', 'instagram', 'facebook', 'telegram', 'twitter', 'linkedin', 'whatsapp'] as $net) {
-                                if (!empty($postScrape['social'][$net])) {
-                                    $result['social_links'][$net] = $postScrape['social'][$net];
-                                }
-                            }
-                        }
-                        if (!empty($postScrape['phones'])) {
-                            $result['phone'] = $postScrape['phones'][0];
-                            $result['all_phones'] = $postScrape['phones'];
-                        }
-                        if (!empty($postScrape['emails'])) {
-                            $result['email'] = $postScrape['emails'][0];
-                            $result['all_emails'] = $postScrape['emails'];
-                        }
-                        if (empty($result['address']) && !empty($postScrape['address'])) {
-                            $result['address'] = $postScrape['address'];
-                        }
-                        if (empty($result['logo_url']) && !empty($postScrape['logo_url'])) {
-                            $result['logo_url'] = $postScrape['logo_url'];
-                        }
-                        if (empty($result['cover_image_url']) && !empty($postScrape['cover_image_url'])) {
-                            $result['cover_image_url'] = $postScrape['cover_image_url'];
-                        }
+                        $result = $this->mergeScrapedData($result, $postScrape, true);
                     }
                 }
+
+                $result['ai_source'] = $aiMeta['source'];
+                $result['ai_model'] = $aiMeta['model'];
 
                 return response()->json([
                     'success' => true,
                     'data' => $result,
+                    'ai_source' => $aiMeta['source'],
+                    'ai_model' => $aiMeta['model'],
                     'message' => 'Institute information successfully researched and compiled.'
                 ]);
             }
 
+            // Log at error level because production LOG_LEVEL is typically 'error'
+            Log::error('AI Business Research fell back to template', [
+                'name' => $name,
+                'city' => $city,
+                'error' => $aiMeta['error'] ?? 'Unknown failure',
+            ]);
+
             // Fallback intelligent heuristic profile if AI request fails
             $fallback = $this->generateHeuristicFallback($name, $city, $category, $scrapedData, $inputWebsite);
+            $fallback['ai_source'] = 'fallback';
+            $fallback['ai_model'] = null;
 
             return response()->json([
                 'success' => true,
                 'data' => $fallback,
-                'message' => 'Generated profile details.'
+                'ai_source' => 'fallback',
+                'ai_error' => $aiMeta['error'] ?? 'AI model unavailable',
+                'message' => 'Live AI unavailable; generated profile using template and scraped website data.'
             ]);
         } catch (\Throwable $e) {
             Log::error('AI Research Exception: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
@@ -238,12 +201,109 @@ class AiBusinessController extends Controller
             $city = $request->input('city') ?: 'Sikar';
             $category = $request->input('category') ?: 'Coaching & Institutes';
             $fallback = $this->generateHeuristicFallback($name, $city, $category);
+            $fallback['ai_source'] = 'fallback';
+            $fallback['ai_model'] = null;
             return response()->json([
                 'success' => true,
                 'data' => $fallback,
-                'message' => 'Profile generated using heuristic engine.'
+                'ai_source' => 'fallback',
+                'ai_error' => 'Server error while researching profile',
+                'message' => 'Profile generated using fallback engine.'
             ]);
         }
+    }
+
+    /**
+     * Check whether a candidate website domain conflicts with a known distinct brand.
+     */
+    private function isWebsiteMatchingBrand(string $website, string $name): bool
+    {
+        $cleanName = strtolower(trim(preg_replace('/[^a-zA-Z0-9\s]/', ' ', $name)));
+        $tokens = array_filter(explode(' ', $cleanName), fn($t) => strlen($t) >= 3);
+
+        $brandGroups = [
+            ['prince', 'pcp', 'princeeduhub'],
+            ['matrix', 'matrixedu'],
+            ['gurukripa', 'gci'],
+            ['allen'],
+            ['clc'],
+            ['aakash'],
+            ['navjeevan'],
+            ['kautilya'],
+            ['daffodils'],
+            ['bharti'],
+            ['prism'],
+        ];
+
+        $parsedHost = strtolower(parse_url(preg_match('~^https?://~i', $website) ? $website : 'https://' . ltrim($website, '/'), PHP_URL_HOST) ?? '');
+        $parsedHost = preg_replace('/^www\./i', '', $parsedHost);
+
+        foreach ($brandGroups as $aliases) {
+            $hostMatchesGroup = false;
+            foreach ($aliases as $alias) {
+                if (str_contains($parsedHost, $alias)) {
+                    $hostMatchesGroup = true;
+                    break;
+                }
+            }
+            if ($hostMatchesGroup) {
+                $nameMatchesGroup = false;
+                foreach ($aliases as $alias) {
+                    if (in_array($alias, $tokens, true)) {
+                        $nameMatchesGroup = true;
+                        break;
+                    }
+                }
+                if (!$nameMatchesGroup) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Merge verified scraped data into a business research payload.
+     */
+    private function mergeScrapedData(array $result, array $scrapedData, bool $onlyFillMissingMeta = false): array
+    {
+        if (!empty($scrapedData['url'])) {
+            $result['website'] = $scrapedData['url'];
+        }
+        if (!empty($scrapedData['social'])) {
+            foreach (['youtube', 'instagram', 'facebook', 'telegram', 'twitter', 'linkedin', 'whatsapp'] as $net) {
+                if (!empty($scrapedData['social'][$net])) {
+                    $result['social_links'][$net] = $scrapedData['social'][$net];
+                }
+            }
+        }
+        if (!empty($scrapedData['phones'])) {
+            $result['phone'] = $scrapedData['phones'][0];
+            $result['all_phones'] = $scrapedData['phones'];
+        }
+        if (!empty($scrapedData['emails'])) {
+            $result['email'] = $scrapedData['emails'][0];
+            $result['all_emails'] = $scrapedData['emails'];
+        }
+        if (!empty($scrapedData['address']) && (!$onlyFillMissingMeta || empty($result['address']))) {
+            $result['address'] = $scrapedData['address'];
+        }
+        if (!empty($scrapedData['logo_url']) && (!$onlyFillMissingMeta || empty($result['logo_url']))) {
+            $result['logo_url'] = $scrapedData['logo_url'];
+        }
+        if (!empty($scrapedData['cover_image_url']) && (!$onlyFillMissingMeta || empty($result['cover_image_url']))) {
+            $result['cover_image_url'] = $scrapedData['cover_image_url'];
+        }
+        if (!empty($scrapedData['host'])) {
+            $srcTag = "Live Official Website ({$scrapedData['host']})";
+            $sources = isset($result['verified_sources']) && is_array($result['verified_sources']) ? $result['verified_sources'] : [];
+            if (!in_array($srcTag, $sources, true)) {
+                array_unshift($sources, $srcTag);
+            }
+            $result['verified_sources'] = $sources;
+        }
+        return $result;
     }
 
     /**
@@ -293,7 +353,7 @@ class AiBusinessController extends Controller
         ];
 
         // Fast native cURL fetcher with tight connect timeout to eliminate lag/freezes
-        $fetchHtml = function (string $targetUrl) use ($browserHeaders): ?string {
+        $fetchHtml = function (string $targetUrl) use ($browserHeaders): ?array {
             try {
                 $ch = curl_init();
                 curl_setopt_array($ch, [
@@ -301,8 +361,8 @@ class AiBusinessController extends Controller
                     CURLOPT_RETURNTRANSFER => true,
                     CURLOPT_FOLLOWLOCATION => true,
                     CURLOPT_MAXREDIRS => 5,
-                    CURLOPT_TIMEOUT => 5,
-                    CURLOPT_CONNECTTIMEOUT => 2,
+                    CURLOPT_TIMEOUT => 7,
+                    CURLOPT_CONNECTTIMEOUT => 3,
                     CURLOPT_SSL_VERIFYPEER => false,
                     CURLOPT_SSL_VERIFYHOST => 0,
                     CURLOPT_ENCODING => '',
@@ -314,11 +374,15 @@ class AiBusinessController extends Controller
                     ],
                 ]);
                 $body = curl_exec($ch);
-                $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $effectiveUrl = (string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
                 curl_close($ch);
 
                 if ($body && ($httpCode < 400 || (strlen($body) > 180 && stripos($body, '<html') !== false))) {
-                    return $body;
+                    return [
+                        'html' => $body,
+                        'effective_url' => ($effectiveUrl && self::isSafePublicUrl($effectiveUrl)) ? $effectiveUrl : $targetUrl,
+                    ];
                 }
             } catch (\Throwable $e) {}
 
@@ -328,9 +392,10 @@ class AiBusinessController extends Controller
         $html = null;
         $resolvedUrl = $cleanTarget;
         foreach (array_unique($candidates) as $cand) {
-            $html = $fetchHtml($cand);
-            if ($html) {
-                $resolvedUrl = $cand;
+            $fetched = $fetchHtml($cand);
+            if ($fetched) {
+                $html = $fetched['html'];
+                $resolvedUrl = $fetched['effective_url'];
                 break;
             }
         }
@@ -532,12 +597,22 @@ class AiBusinessController extends Controller
             return $rawPhone;
         };
 
+        $extractVisibleText = function (string $sourceHtml, int $limit = 2200): string {
+            $clean = preg_replace('/<(script|style|noscript|svg|iframe)[^>]*>.*?<\/\1>/is', ' ', $sourceHtml) ?? $sourceHtml;
+            $clean = preg_replace('/<\/(h[1-6]|p|div|li|tr|br|td|th)>/i', "\n", $clean) ?? $clean;
+            $clean = html_entity_decode(strip_tags($clean), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $clean = preg_replace('/[ \t\x{00A0}]+/u', ' ', $clean) ?? $clean;
+            $clean = preg_replace('/\n\s*\n+/', "\n", $clean) ?? $clean;
+            $clean = trim($clean);
+            return mb_strlen($clean) > $limit ? mb_substr($clean, 0, $limit) . '...' : $clean;
+        };
+
         $parseContactDetails = function (string $sourceHtml) use ($normalizePhone): array {
             $phones = [];
             $emails = [];
             $address = '';
 
-            // 1. Phones from href="tel:..."
+            // 1. Phones from href="tel:..." (highest trust)
             if (preg_match_all('/(?:href=["\']tel:)\s*([+0-9\s\-()]{8,22})["\']/i', $sourceHtml, $telMatches)) {
                 foreach ($telMatches[1] as $p) {
                     $norm = $normalizePhone($p);
@@ -553,66 +628,77 @@ class AiBusinessController extends Controller
                 }
             }
 
-            // 3. Indian Mobile patterns with spaces/dashes
-            if (preg_match_all('/(?:\+91[\s\-]?)?[6-9]\d{4}[\s\-]?\d{5}/', $sourceHtml, $mobMatches)) {
+            // 3. Explicit mailto: emails (highest trust, prioritized before free-text matches)
+            $filterEmail = function (string $em): ?string {
+                $cleanEm = strtolower(trim($em));
+                if (preg_match('/\.(png|jpg|jpeg|webp|gif|svg|css|js|woff|woff2|ico)$/i', $cleanEm)) {
+                    return null;
+                }
+                foreach (['example.com', 'domain.com', 'wixpress.com', 'sentry.io', 'wordpress.org', 'cloudflare.com', 'schema.org', 'wix.com', 'google.com', 'github.com', 'fontawesome.com', 'test@', 'noreply@', 'no-reply@'] as $bad) {
+                    if (str_contains($cleanEm, $bad)) {
+                        return null;
+                    }
+                }
+                return filter_var($cleanEm, FILTER_VALIDATE_EMAIL) ? $cleanEm : null;
+            };
+
+            if (preg_match_all('/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,6})/i', $sourceHtml, $mailtoMatches)) {
+                foreach ($mailtoMatches[1] as $em) {
+                    $cleanEm = $filterEmail($em);
+                    if ($cleanEm) $emails[] = $cleanEm;
+                }
+            }
+
+            // Strip scripts, styles, SVGs, and noscript before running free-text regexes
+            // so random JS IDs, pixel IDs, or tracking addresses are never mistaken for contacts.
+            $visibleHtml = preg_replace('/<(script|style|noscript|svg)[^>]*>.*?<\/\1>/is', ' ', $sourceHtml) ?? $sourceHtml;
+            $visibleText = html_entity_decode(strip_tags(preg_replace('/<\/(p|div|li|br|tr|td|th|h[1-6])>/i', "\n", $visibleHtml) ?? $visibleHtml), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+            // 4. Indian Mobile patterns with spaces/dashes in visible text
+            if (preg_match_all('/(?:\+91[\s\-]?)?[6-9]\d{4}[\s\-]?\d{5}\b/', $visibleText, $mobMatches)) {
                 foreach ($mobMatches[0] as $m) {
                     $norm = $normalizePhone($m);
                     if ($norm) $phones[] = $norm;
                 }
             }
-            if (preg_match_all('/(?:\+91[\s\-]?)?[6-9]\d{9}/', $sourceHtml, $mobMatches2)) {
+            if (preg_match_all('/\b(?:\+91[\s\-]?)?[6-9]\d{9}\b/', $visibleText, $mobMatches2)) {
                 foreach ($mobMatches2[0] as $m) {
                     $norm = $normalizePhone($m);
                     if ($norm) $phones[] = $norm;
                 }
             }
 
-            // 4. Landlines with STD code & Toll Free
-            if (preg_match_all('/(?:0\d{2,4}[\s\-]|\(\d{3,5}\)\s*)\d{6,8}/', $sourceHtml, $landMatches)) {
+            // 5. Landlines with STD code & Toll Free
+            if (preg_match_all('/(?:0\d{2,4}[\s\-]|\(\d{3,5}\)\s*)\d{6,8}/', $visibleText, $landMatches)) {
                 foreach ($landMatches[0] as $m) {
                     $norm = $normalizePhone($m);
                     if ($norm) $phones[] = $norm;
                 }
             }
-            if (preg_match_all('/1800[\s\-]?\d{3,4}[\s\-]?\d{3,4}/', $sourceHtml, $tfMatches)) {
+            if (preg_match_all('/1800[\s\-]?\d{3,4}[\s\-]?\d{3,4}/', $visibleText, $tfMatches)) {
                 foreach ($tfMatches[0] as $m) {
                     $norm = $normalizePhone($m);
                     if ($norm) $phones[] = $norm;
                 }
             }
 
-            // 5. Keyword proximity phone extraction
-            if (preg_match_all('/(?i)(?:call|phone|tel|mobile|helpline|admission|inquiry|contact|toll\s*free)[:\s]+(?:\+91[\s\-]?)?([0-9\s\-()]{8,18})/', $sourceHtml, $proxMatches)) {
+            // 6. Keyword proximity phone extraction
+            if (preg_match_all('/(?i)(?:call|phone|tel|mobile|helpline|admission|inquiry|contact|toll\s*free)[:\s]+(?:\+91[\s\-]?)?([0-9\s\-()]{8,18})/', $visibleText, $proxMatches)) {
                 foreach ($proxMatches[1] as $p) {
                     $norm = $normalizePhone($p);
                     if ($norm) $phones[] = $norm;
                 }
             }
 
-            // 6. Emails from mailto: and text patterns
-            if (preg_match_all('/(?:mailto:)?([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,6})/i', $sourceHtml, $emMatches)) {
+            // 7. Fallback emails from visible text
+            if (preg_match_all('/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,6})/i', $visibleText, $emMatches)) {
                 foreach ($emMatches[1] as $em) {
-                    $cleanEm = strtolower(trim($em));
-                    if (!preg_match('/\.(png|jpg|jpeg|webp|gif|svg|css|js|woff|woff2|ico)$/i', $cleanEm)
-                        && !str_contains($cleanEm, 'example.com')
-                        && !str_contains($cleanEm, 'domain.com')
-                        && !str_contains($cleanEm, 'wixpress.com')
-                        && !str_contains($cleanEm, 'sentry.io')
-                        && !str_contains($cleanEm, 'wordpress.org')
-                        && !str_contains($cleanEm, 'cloudflare.com')
-                        && !str_contains($cleanEm, 'schema.org')
-                        && !str_contains($cleanEm, 'wix.com')
-                        && !str_contains($cleanEm, 'google.com')
-                        && !str_contains($cleanEm, 'github.com')
-                        && !str_contains($cleanEm, 'fontawesome.com')
-                        && !str_contains($cleanEm, 'test@')
-                    ) {
-                        $emails[] = $cleanEm;
-                    }
+                    $cleanEm = $filterEmail($em);
+                    if ($cleanEm) $emails[] = $cleanEm;
                 }
             }
 
-            // 7. Physical Address from JSON-LD Schema
+            // 8. Physical Address from JSON-LD Schema
             if (preg_match_all('/<script[^>]*type=["\']application\/ld\+json["\'][^>]*>(.*?)<\/script>/is', $sourceHtml, $jsonMatches)) {
                 foreach ($jsonMatches[1] as $block) {
                     $json = json_decode(trim($block), true);
@@ -628,9 +714,9 @@ class AiBusinessController extends Controller
                                         $addr['addressRegion'] ?? '',
                                         $addr['postalCode'] ?? '',
                                     ]);
-                                    $address = implode(', ', $parts);
+                                    $address = trim(html_entity_decode(implode(', ', $parts), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                                 } elseif (is_string($addr)) {
-                                    $address = trim($addr);
+                                    $address = trim(html_entity_decode($addr, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                                 }
                             }
                         }
@@ -638,10 +724,10 @@ class AiBusinessController extends Controller
                 }
             }
 
-            // 8. Physical Address from <address> or address classes
+            // 9. Physical Address from <address> or address classes
             if (empty($address)) {
-                if (preg_match('/<address\b[^>]*>(.*?)<\/address>/is', $sourceHtml, $m)) {
-                    $cleanAddr = trim(strip_tags($m[1]));
+                if (preg_match('/<address\b[^>]*>(.*?)<\/address>/is', $visibleHtml, $m)) {
+                    $cleanAddr = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                     $cleanAddr = preg_replace('/\s+/', ' ', $cleanAddr);
                     if (strlen($cleanAddr) >= 12 && strlen($cleanAddr) <= 220) {
                         $address = $cleanAddr;
@@ -649,8 +735,8 @@ class AiBusinessController extends Controller
                 }
             }
             if (empty($address)) {
-                if (preg_match('/<(?:div|p|span)\b[^>]*class=["\'][^"\']*(?:campus-address|office-address|branch-address|location-text|contact-address)[^"\']*["\'][^>]*>(.*?)<\/(?:div|p|span)>/is', $sourceHtml, $m)) {
-                    $cleanAddr = trim(strip_tags($m[1]));
+                if (preg_match('/<(?:div|p|span)\b[^>]*class=["\'][^"\']*(?:campus-address|office-address|branch-address|location-text|contact-address)[^"\']*["\'][^>]*>(.*?)<\/(?:div|p|span)>/is', $visibleHtml, $m)) {
+                    $cleanAddr = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                     $cleanAddr = preg_replace('/\s+/', ' ', $cleanAddr);
                     if (strlen($cleanAddr) >= 12 && strlen($cleanAddr) <= 220) {
                         $address = $cleanAddr;
@@ -658,11 +744,11 @@ class AiBusinessController extends Controller
                 }
             }
             if (empty($address)) {
-                if (preg_match('/(?:Head Office|Campus Address|Corporate Office|Office Address|Campus Location)\s*[:\-]?\s*([^\n<]{12,180})/i', $sourceHtml, $m)) {
-                    $cleanAddr = trim(strip_tags($m[1]));
+                if (preg_match('/(?:Head Office|Campus Address|Corporate Office|Office Address|Campus Location|Address)\s*[:\-]\s*([^\n<]{12,180})/i', $visibleText, $m)) {
+                    $cleanAddr = trim($m[1]);
                     $cleanAddr = preg_replace('/\s+/', ' ', $cleanAddr);
-                    if (!preg_match('/(?:careers|knowledge|technical|succeed|student|faculty|vision|mission|learning)/i', $cleanAddr)) {
-                        if (preg_match('/(?:Road|Marg|Nagar|Colony|Bypass|Circle|Sikar|Rajasthan|\b[1-9][0-9]{5}\b)/i', $cleanAddr)) {
+                    if (!preg_match('/(?:careers|knowledge|technical|succeed|student|faculty|vision|mission|learning|cookie|privacy)/i', $cleanAddr)) {
+                        if (preg_match('/(?:Road|Marg|Nagar|Colony|Bypass|Circle|Tower|Near|Opp|Sikar|Kota|Jaipur|Rajasthan|\b[1-9][0-9]{5}\b)/i', $cleanAddr)) {
                             $address = $cleanAddr;
                         }
                     }
@@ -682,108 +768,120 @@ class AiBusinessController extends Controller
         $phones = $contact['phones'];
         $emails = $contact['emails'];
         $address = $contact['address'];
+        $pageTextParts = [];
+        $homeText = $extractVisibleText($html, 2600);
+        if ($homeText !== '') {
+            $pageTextParts[] = "[Homepage]\n" . $homeText;
+        }
 
         // ==========================================
-        // MULTI-PAGE CRAWLING: Discover & Crawl Contact / About Pages
+        // MULTI-PAGE CRAWLING: Crawl Contact, About, and Courses/Fees Pages
         // ==========================================
-        $isMissingKeyData = empty($social['facebook']) 
-            || empty($social['instagram']) 
-            || empty($social['youtube']) 
-            || empty($phones) 
-            || empty($emails) 
-            || empty($address);
+        $scoredCandidates = [];
 
-        if ($isMissingKeyData) {
-            $contactCandidateUrls = [];
+        if (preg_match_all('/<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)<\/a>/is', $html, $linkMatches, PREG_SET_ORDER)) {
+            foreach ($linkMatches as $lm) {
+                $href = trim($lm[1]);
+                $text = trim(strip_tags($lm[2]));
+                if (str_starts_with($href, '#') || str_starts_with($href, 'javascript:') || str_starts_with($href, 'mailto:') || str_starts_with($href, 'tel:')) {
+                    continue;
+                }
 
-            // 1. Search <a> tags in homepage for contact/about/reach/location links
-            if (preg_match_all('/<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)<\/a>/is', $html, $linkMatches, PREG_SET_ORDER)) {
-                foreach ($linkMatches as $lm) {
-                    $href = trim($lm[1]);
-                    $text = trim(strip_tags($lm[2]));
-                    
-                    $isContactLink = (bool) preg_match('/(?:contact|reach-us|get-in-touch|connect|about|location|branch|campus)/i', $href)
-                        || (bool) preg_match('/^(?:contact(?:\s+us)?|reach\s+us|get\s+in\s+touch|about(?:\s+us)?|our\s+campuses?|our\s+branches?)$/i', $text);
-                        
-                    if ($isContactLink && !str_starts_with($href, '#') && !str_starts_with($href, 'javascript:') && !str_starts_with($href, 'mailto:') && !str_starts_with($href, 'tel:')) {
-                        $abs = $resolveUrl($href);
-                        if ($abs && !in_array($abs, $contactCandidateUrls) && $abs !== $cleanTarget) {
-                            $candHost = parse_url($abs, PHP_URL_HOST);
-                            if ($candHost && (str_ends_with($candHost, $host) || str_ends_with($host, $candHost))) {
-                                $contactCandidateUrls[] = $abs;
-                            }
-                        }
+                $bucket = null;
+                if (preg_match('/(?:contact|reach-us|get-in-touch|contactus)/i', $href) || preg_match('/^(?:contact(?:\s+us)?|reach\s+us|get\s+in\s+touch)$/i', $text)) {
+                    $bucket = 'contact';
+                } elseif (preg_match('/(?:course|program|fee|admission|batch|jee|neet|curriculum|service)/i', $href) || preg_match('/\b(?:courses?|programs?|fees?|admissions?|batches?)\b/i', $text)) {
+                    $bucket = 'courses';
+                } elseif (preg_match('/(?:about|campus|branch|location|hostel|facilit)/i', $href) || preg_match('/^(?:about(?:\s+us)?|our\s+campuses?|our\s+branches?|hostel|facilities)$/i', $text)) {
+                    $bucket = 'about';
+                }
+
+                if ($bucket === null) {
+                    continue;
+                }
+
+                $abs = $resolveUrl($href);
+                if (!$abs || rtrim($abs, '/') === rtrim($resolvedUrl, '/') || rtrim($abs, '/') === rtrim($cleanTarget, '/')) {
+                    continue;
+                }
+
+                $candHost = parse_url($abs, PHP_URL_HOST);
+                if ($candHost && (str_ends_with(strtolower($candHost), strtolower($host)) || str_ends_with(strtolower($host), strtolower($candHost)))) {
+                    if (!isset($scoredCandidates[$bucket])) {
+                        $scoredCandidates[$bucket] = $abs;
                     }
                 }
             }
+        }
 
-            // 2. Add standard fallback contact paths
-            $defaultPaths = ['/contact', '/contact-us', '/contactus', '/about-us', '/about'];
-            foreach ($defaultPaths as $dp) {
-                $cand = rtrim($baseOrigin, '/') . $dp;
-                if (!in_array($cand, $contactCandidateUrls)) {
-                    $contactCandidateUrls[] = $cand;
-                }
+        // Add standard fallback paths if not discovered in nav links
+        if (!isset($scoredCandidates['contact'])) {
+            $scoredCandidates['contact'] = rtrim($baseOrigin, '/') . '/contact-us';
+        }
+        if (!isset($scoredCandidates['about'])) {
+            $scoredCandidates['about'] = rtrim($baseOrigin, '/') . '/about-us';
+        }
+        if (!isset($scoredCandidates['courses'])) {
+            $scoredCandidates['courses'] = rtrim($baseOrigin, '/') . '/courses';
+        }
+
+        $subUrlsToCrawl = [];
+        foreach (['contact', 'courses', 'about'] as $bKey) {
+            if (!empty($scoredCandidates[$bKey]) && !in_array($scoredCandidates[$bKey], $subUrlsToCrawl, true)) {
+                $subUrlsToCrawl[$bKey] = $scoredCandidates[$bKey];
             }
+        }
 
-            $contactCandidateUrls = array_slice($contactCandidateUrls, 0, 1);
+        foreach ($subUrlsToCrawl as $label => $cUrl) {
+            if (!self::isSafePublicUrl($cUrl)) {
+                continue;
+            }
+            $fetchedSub = $fetchHtml($cUrl);
+            if ($fetchedSub && !empty($fetchedSub['html'])) {
+                $subHtml = $fetchedSub['html'];
 
-            foreach ($contactCandidateUrls as $cUrl) {
-                $subHtml = $fetchHtml($cUrl);
-                if ($subHtml) {
-                    // Merge social handles
-                    $subSocial = $parseSocialLinks($subHtml);
-                    foreach ($subSocial as $k => $val) {
-                        if (empty($social[$k]) && !empty($val)) {
-                            $social[$k] = $val;
-                        }
-                    }
-
-                    // Merge contact details
-                    $subContact = $parseContactDetails($subHtml);
-                    if (!empty($subContact['phones'])) {
-                        $phones = array_values(array_unique(array_merge($phones, $subContact['phones'])));
-                    }
-                    if (!empty($subContact['emails'])) {
-                        $emails = array_values(array_unique(array_merge($emails, $subContact['emails'])));
-                    }
-                    if (empty($address) && !empty($subContact['address'])) {
-                        $address = $subContact['address'];
-                    }
-
-                    // If all major info is found, stop crawling further
-                    if (!empty($social['youtube']) && !empty($social['instagram']) && !empty($social['facebook']) && !empty($phones) && !empty($emails) && !empty($address)) {
-                        break;
+                // Merge social handles
+                $subSocial = $parseSocialLinks($subHtml);
+                foreach ($subSocial as $k => $val) {
+                    if (empty($social[$k]) && !empty($val)) {
+                        $social[$k] = $val;
                     }
                 }
+
+                // Merge contact details
+                $subContact = $parseContactDetails($subHtml);
+                if (!empty($subContact['phones'])) {
+                    $phones = array_values(array_unique(array_merge($phones, $subContact['phones'])));
+                }
+                if (!empty($subContact['emails'])) {
+                    $emails = array_values(array_unique(array_merge($emails, $subContact['emails'])));
+                }
+                if (empty($address) && !empty($subContact['address'])) {
+                    $address = $subContact['address'];
+                }
+
+                $subText = $extractVisibleText($subHtml, 1200);
+                if ($subText !== '') {
+                    $pageTextParts[] = '[' . ucfirst($label) . " Page: {$cUrl}]\n" . $subText;
+                }
             }
+        }
+
+        $combinedPageText = implode("\n\n", $pageTextParts);
+        if (mb_strlen($combinedPageText) > 5500) {
+            $combinedPageText = mb_substr($combinedPageText, 0, 5500) . '...';
         }
 
         // Title and description
         $title = '';
         if (preg_match('/<title[^>]*>(.*?)<\/title>/is', $html, $titleMatch)) {
-            $title = trim(strip_tags($titleMatch[1]));
+            $title = trim(html_entity_decode(strip_tags($titleMatch[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         }
 
         $metaDesc = '';
         if (preg_match('/<meta\s+name=["\']description["\']\s+content=["\'](.*?)["\']/is', $html, $metaMatch)) {
-            $metaDesc = trim($metaMatch[1]);
+            $metaDesc = trim(html_entity_decode($metaMatch[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         }
-
-        $resolveUrl = function(string $rawUrl) use ($baseOrigin, $resolvedUrl): ?string {
-            $rawUrl = trim($rawUrl);
-            if (empty($rawUrl) || str_starts_with($rawUrl, 'data:')) return null;
-            if (str_starts_with($rawUrl, '//')) {
-                return 'https:' . $rawUrl;
-            }
-            if (str_starts_with($rawUrl, 'http://') || str_starts_with($rawUrl, 'https://')) {
-                return $rawUrl;
-            }
-            if (str_starts_with($rawUrl, '/')) {
-                return rtrim($baseOrigin, '/') . $rawUrl;
-            }
-            return rtrim($resolvedUrl, '/') . '/' . ltrim($rawUrl, '/');
-        };
 
         // ==========================================
         // 1. EXTRACT NAVIGATION LOGO (PRIORITY 1)
@@ -937,7 +1035,7 @@ class AiBusinessController extends Controller
         $coverUrl = !empty($coverCandidates) ? $coverCandidates[0] : '';
 
         return [
-            'url' => $url,
+            'url' => $resolvedUrl,
             'host' => $host,
             'title' => $title,
             'meta_description' => $metaDesc,
@@ -945,6 +1043,7 @@ class AiBusinessController extends Controller
             'phones' => array_values(array_unique($phones)),
             'emails' => array_values(array_unique($emails)),
             'address' => $address,
+            'page_text' => $combinedPageText,
             'logo_url' => $logoUrl,
             'cover_image_url' => $coverUrl,
             'all_logos' => $logoCandidates,
@@ -952,7 +1051,57 @@ class AiBusinessController extends Controller
         ];
     }
 
-        /**
+    /**
+     * Extract text parts from Gemini response, skipping internal thinking parts.
+     */
+    private function extractGeminiResponseText(array $responseJson): string
+    {
+        $parts = $responseJson['candidates'][0]['content']['parts'] ?? [];
+        if (!is_array($parts)) {
+            return '';
+        }
+
+        $chunks = [];
+        foreach ($parts as $part) {
+            if (!is_array($part) || !empty($part['thought'])) {
+                continue;
+            }
+            if (isset($part['text']) && is_string($part['text'])) {
+                $chunks[] = $part['text'];
+            }
+        }
+
+        return trim(implode("\n", $chunks));
+    }
+
+    /**
+     * Robustly decode a JSON object string returned by Gemini.
+     */
+    private function decodeGeminiJson(string $rawText): ?array
+    {
+        $clean = preg_replace('/^```(?:json)?\s*/i', '', trim($rawText));
+        $clean = preg_replace('/\s*```$/i', '', $clean);
+
+        $decoded = json_decode($clean, true, 512, JSON_INVALID_UTF8_IGNORE);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        // Fallback: extract outermost JSON object boundaries
+        $start = strpos($clean, '{');
+        $end = strrpos($clean, '}');
+        if ($start !== false && $end !== false && $end > $start) {
+            $slice = substr($clean, $start, $end - $start + 1);
+            $decoded = json_decode($slice, true, 512, JSON_INVALID_UTF8_IGNORE);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Query Gemini model for factual deep research.
      */
     private function queryGeminiForBusinessResearch(
@@ -960,11 +1109,15 @@ class AiBusinessController extends Controller
         string $city,
         string $category,
         string $extraNotes = '',
-        ?array $scrapedData = null
+        ?array &$scrapedData = null,
+        ?array &$aiMeta = null
     ): ?array {
-        $apiKey = config('services.gemini.api_key', env('GEMINI_API_KEY'));
+        $apiKey = config('services.gemini.api_key') ?: env('GEMINI_API_KEY');
         if (!$apiKey) {
-            Log::warning('Gemini API key is not configured.');
+            Log::error('Gemini API key is not configured for business research.');
+            if (is_array($aiMeta)) {
+                $aiMeta['error'] = 'GEMINI_API_KEY is not configured on the server';
+            }
             return null;
         }
 
@@ -975,6 +1128,9 @@ class AiBusinessController extends Controller
             $scrapedSocialJson = json_encode($scrapedData['social'], JSON_UNESCAPED_SLASHES);
             $scrapedPhones = implode(', ', $scrapedData['phones']);
             $scrapedEmails = implode(', ', $scrapedData['emails']);
+            $scrapedAddress = $scrapedData['address'] ?? '';
+            $scrapedPageText = trim((string) ($scrapedData['page_text'] ?? ''));
+            $pageTextBlock = $scrapedPageText !== '' ? "\n- Extracted Official Website Text (Homepage / Contact / Courses / About):\n{$scrapedPageText}\n" : '';
             $scrapedSection = <<<SCRAPED
 
 REAL-TIME SCRAPED OFFICIAL DATA FROM TARGET WEBSITE ({$scrapedData['url']}):
@@ -983,168 +1139,230 @@ REAL-TIME SCRAPED OFFICIAL DATA FROM TARGET WEBSITE ({$scrapedData['url']}):
 - Meta Description: {$scrapedData['meta_description']}
 - Official Scraped Helpline Phones: {$scrapedPhones}
 - Official Scraped Contact Emails: {$scrapedEmails}
-- Official Scraped Social Media Channels: {$scrapedSocialJson}
-YOU MUST PRIORITIZE THESE REAL SCRAPED VALUES for website, phone, email, and social_links! DO NOT invent or hallucinate different handles.
+- Official Scraped Campus Address: {$scrapedAddress}
+- Official Scraped Social Media Channels: {$scrapedSocialJson}{$pageTextBlock}
+YOU MUST PRIORITIZE THESE REAL SCRAPED VALUES verbatim for website, phone, email, address, courses/fees, and social_links! DO NOT invent or contradict facts that appear in the official website text.
 SCRAPED;
         }
 
+        $sectionGuide = <<<GUIDE
+     * If coaching / exam-prep institute:
+       1. <h3>About {$name}</h3>: Founding background, exams covered, who it suits best, and local positioning in {$city}.
+       2. <h3>Academic Pedagogy & Teaching Methodology</h3>: Class schedule, DPPs, revision cycles, minor/major test series, and error analysis.
+       3. <h3>Courses, Batches & Fee Overview</h3>: Include an HTML <table> summarizing key courses/batches, target class/exam, duration, and fees (or realistic ranges clearly marked).
+       4. <h3>Faculty & Doubt-Resolution System</h3>: Faculty background, mentorship ratio, and how daily post-class doubt counters work.
+       5. <h3>Campus Infrastructure & Testing Labs</h3>: Classrooms, attendance tracking, CBT test labs, library, and self-study rooms.
+       6. <h3>Hostel, Mess & Student Support</h3>: Residential setup, food/safety standards, wardens, study discipline, and parent updates.
+       7. <h3>Results, Scholarships & Admission Process</h3>: Exam highlights, scholarship test criteria, admission steps, and fee-refund checks.
+     * If school, college, hostel, hospital, hotel, retail, or tech/business:
+       Write 7 equally detailed <h3> sections tailored specifically to that category (e.g., About, Core Offerings & Pricing <table>, Staff/Faculty & Operations, Infrastructure & Facilities, Student/Patient/Customer Experience, Safety/Policies & Support, Admission/Booking/Contact Process). Do NOT force JEE/NEET/coaching jargon onto non-coaching businesses!
+GUIDE;
+
         $prompt = <<<PROMPT
-You are a senior educational researcher and business verification analyst with deep, factual knowledge of coaching institutes, schools, colleges, healthcare centers, and commercial businesses across India (especially Sikar, Kota, Jaipur, Rajasthan, and nationwide).
+You are a senior educational researcher and business verification analyst with deep, factual knowledge of coaching institutes, schools, colleges, hostels, healthcare centers, and commercial businesses across India (especially Sikar, Kota, Jaipur, Rajasthan, and nationwide).
 
 Perform rigorous, fact-checked deep research on:
 Target Name: "{$name}"
 City/Region: "{$city}"
 Category Hint: "{$category}"{$notesSection}{$scrapedSection}
 
-Allowed Categories:
+Allowed Categories (choose the single most accurate match — remember institutes named "IIT Academy", "Career Academy", "Defence Academy", etc. are "Coaching & Institutes", NOT schools!):
 - Coaching & Institutes
+- Schools & Academies
 - Education
+- Hostels & Libraries
+- Colleges & Universities
+- Hospitals & Clinics
+- Hospitals & Healthcare
+- Hotels & Hospitality
+- E-commerce & Retail
 - SaaS & Cloud Platforms
 - AI Tools & Models
-- E-commerce & Retail
-- Hospitals & Healthcare
 - Web Hosting & Servers
-- Hotels & Hospitality
 - Fintech & Banking
 - Other
 
-CRITICAL ACCURACY & NO-HALLUCINATION RULES:
+CRITICAL ACCURACY, VOLUME & COMPLETENESS RULES:
 1. TARGET NAME:
    - Always output "{$name}" as the name. Do not rename or alter it.
 
 2. SHORT DESCRIPTION ("description"):
-   - MUST be strictly SHORT, crisp, and punchy (ONLY 40-70 words, 2-3 sentences maximum).
-   - Clearly state what the institute is, primary target competitive exams (IIT-JEE / NEET / Foundation / Boards), prime location, and key rank highlight.
-   - Do NOT write multiple paragraphs, bullet points, or lengthy text in this field.
+   - MUST be crisp and punchy: 45–70 words (2–3 sentences).
+   - Clearly state what the organization is, its core programs/services, prime location in {$city}, and key highlight.
 
 3. LONG DETAILED DESCRIPTION ("detailed_description"):
-   - MUST be a thorough, grounded, human-written HTML guide (500 to 900+ words) using <h3>, <p>, <ul>, <li>, and <strong> tags.
-   - Write like an honest local education researcher, NOT a marketing brochure. Avoid hype adjectives ("world-class", "unmatched", "cutting-edge", "robust", "seamless", "elevate", "testament", "delve", "moreover", "furthermore"). Use natural contractions and varied sentence lengths.
-   - Must cover in detail:
-     * <h3>About {$name}</h3>: Founding background, what the institute actually focuses on, and who it suits best.
-     * <h3>Academic Pedagogy & Teaching Methodology</h3>: Classroom schedule, Daily Practice Problems (DPPs), test series frequency, mistake-analysis, and study material.
-     * <h3>Faculty & Doubt-Resolution</h3>: Core faculty background, mentorship ratio, and how post-class doubt counters actually work.
-     * <h3>Campus Infrastructure & Testing Labs</h3>: Classrooms, attendance tracking, CBT labs, and library/self-study spaces.
-     * <h3>Hostel & Mess Facilities</h3>: Hostel setup, mess standards, wardens, security, and study-hour discipline.
-     * <h3>Selections, Results & Scholarship Tests</h3>: Verified JEE/NEET/Board outcomes, scholarship test details, and admission process.
+   - MUST be a thorough, grounded, human-written HTML guide of **850 to 1,200 words** using <h3>, <p>, <ul>, <li>, <strong>, and <table>/<thead>/<tbody>/<tr>/<th>/<td> tags.
+   - Write like an honest local education researcher, NOT a marketing brochure. Avoid hype clichés ("world-class", "unmatched", "cutting-edge", "robust", "seamless", "elevate", "testament", "delve", "moreover", "furthermore"). Use natural contractions and varied sentence lengths.
+   - DO NOT write thin 1–2 sentence sections! Every single <h3> section must contain at least 2 substantive paragraphs OR 1 paragraph plus 4–6 detailed bullet points (100–160 words per section).
+   - Section structure:
+{$sectionGuide}
 
-4. OFFICIAL HANDLES & REAL CONTACTS:
-   - Official website domain (must start with https://). If not found, return empty string ("").
-   - Official admission phone / helpline. If not confirmed, return empty string ("").
-   - Official contact email. If not confirmed, return empty string ("").
-   - Full physical campus street address. If not confirmed, return empty string ("").
-   - Real opening hours. If not confirmed, return empty string ("").
-   - Official YouTube channel URL (e.g. https://www.youtube.com/@...). If not known, return empty string ("").
-   - Official Instagram profile URL (e.g. https://www.instagram.com/...). If not known, return empty string ("").
-   - Official Facebook page URL (e.g. https://www.facebook.com/...). If not known, return empty string ("").
-   - Official Telegram channel URL (e.g. https://t.me/...). If not known, return empty string ("").
-   - Official Twitter / X profile URL (e.g. https://twitter.com/...). If not known, return empty string ("").
-   - IMPORTANT: If you do NOT know a genuine official handle with 100% certainty, leave it as an empty string ("") instead of guessing or hallucinating non-existent URLs.
-   - NEVER inject dummy/placeholder emails like contact@domain.com or fake numbers.
-   - Set "official_verified" to true if verified information was found, otherwise false.
-   - Set "verified_sources" to an array of real sources (e.g. ["Official Website", "Live Research"]).
+4. SERVICES / COURSES ("services"):
+   - MUST contain **5 to 8 distinct, detailed items** (never fewer than 5 unless the official website explicitly lists fewer—if scraped website lists exact courses/batches & fees, include ALL of them plus closely related official offerings like hostel/test series/scholarship prep).
+   - Each item needs: "name", "price" (exact scraped fee or clearly labeled estimated range/duration), and "description" (2–3 substantive sentences covering target class/audience, syllabus/scope, batch features, and duration).
+
+5. FAQs ("faqs"):
+   - MUST contain **6 to 8 high-intent FAQs** (covering admissions, exact/typical fees, scholarship/discounts, hostel or facilities, faculty/doubt resolution, batch timings/mode, refund/transfer policy, and location/contact).
+   - Every answer MUST be 2–4 specific, helpful sentences.
+
+6. TAGS ("tags"):
+   - MUST contain **8 to 12 SEO-relevant keyword tags** (brand name, category + city, exam/service keywords, locality if known).
+
+7. OFFICIAL HANDLES & REAL CONTACTS:
+   - Official website domain (must start with https://). If not confirmed, return "".
+   - Official admission phone / helpline. If not confirmed, return "".
+   - Official contact email. If not confirmed, return "".
+   - Full physical campus street address. If not confirmed, return "".
+   - Real opening hours. If not confirmed, return "".
+   - Official social profile URLs for youtube, instagram, facebook, telegram, twitter, linkedin. If not confirmed with high certainty or scraped, leave as "".
+   - NEVER inject dummy/placeholder emails like contact@domain.com or fake phone numbers.
+   - Set "official_verified" to true if verified website/phone/scraped data exists, else false.
+   - Set "verified_sources" to real sources used (e.g. ["Official Website", "Verified Public Knowledge"]).
 
 Output ONLY a single valid JSON object matching EXACTLY this structure:
 {
   "name": "{$name}",
   "slug": "url-friendly-slug-lowercase",
   "category_name": "One of the allowed categories",
-  "description": "Short 2-3 sentences only (40-70 words max).",
-  "detailed_description": "Comprehensive 500-900+ word HTML with <h3>, <p>, <ul>, <li>, <strong>.",
-  "website": "https://official-domain.edu.in or empty string",
+  "description": "Crisp 45-70 word overview (2-3 sentences).",
+  "detailed_description": "Comprehensive 850-1200 word rich HTML with 7 <h3> sections, <p>, <ul>, <li>, <strong>, and a summary <table>.",
+  "website": "https://official-domain.com or empty string",
   "phone": "+91 ... or empty string",
   "email": "info@... or empty string",
   "address": "Full physical street address with locality, landmark, city, state and PIN or empty string",
   "city": "{$city}",
-  "opening_hours": "Mon - Sat: 8:00 AM - 7:00 PM, Sun: 9:00 AM - 2:00 PM or empty string",
+  "opening_hours": "Mon - Sat: 8:00 AM - 7:00 PM or empty string",
   "social_links": {
-    "youtube": "Official YouTube URL or empty string",
-    "instagram": "Official Instagram URL or empty string",
-    "facebook": "Official Facebook URL or empty string",
-    "telegram": "Official Telegram URL or empty string",
-    "twitter": "Official Twitter URL or empty string"
+    "youtube": "",
+    "instagram": "",
+    "facebook": "",
+    "telegram": "",
+    "twitter": "",
+    "linkedin": ""
   },
   "official_verified": true,
-  "verified_sources": ["Official Website", "Official YouTube Handle"],
+  "verified_sources": ["Official Website"],
   "services": [
     {
-      "name": "Course / Service Title",
-      "price": "Fee structure or duration estimate (e.g. ₹95,000 - ₹1,25,000 / Year)",
-      "description": "Detailed curriculum, target exam, batch size, and features."
+      "name": "Course / Program / Service Title",
+      "price": "Fee or range (e.g. ₹1,07,000 / Year)",
+      "description": "2-3 sentences detailing curriculum, target audience, duration, and inclusions."
     }
   ],
   "faqs": [
     {
-      "question": "Realistic student/parent question?",
-      "answer": "Comprehensive, factual answer."
+      "question": "Realistic student/parent/customer question?",
+      "answer": "2-4 sentence factual answer."
     }
   ],
-  "tags": ["Tag 1", "Tag 2", "Tag 3"]
+  "tags": ["Tag 1", "Tag 2", "Tag 3", "Tag 4", "Tag 5", "Tag 6", "Tag 7", "Tag 8"]
 }
 PROMPT;
 
-        $candidateModels = array_unique([
-            config('services.gemini.model', env('GEMINI_MODEL', 'gemini-2.5-flash')),
+        $candidateModels = array_values(array_unique(array_filter([
+            config('services.gemini.model') ?: env('GEMINI_MODEL'),
+            'gemini-3.1-flash-lite',
+            'gemini-3.5-flash-lite',
+            'gemini-3-flash-preview',
             'gemini-2.5-flash',
-            'gemini-3.8-flash',
-            'gemini-2.5-flash-lite',
-        ]);
+        ])));
 
-        $payload = [
-            'systemInstruction' => [
-                'parts' => [['text' => "You are a candid, fact-driven Indian education researcher. Write in clear, natural, human prose—never marketing-brochure fluff or AI clichés ('world-class', 'cutting-edge', 'delve', 'testament', 'moreover', 'furthermore', 'seamless')."]]
-            ],
-            'contents' => [
-                ['parts' => [['text' => $prompt]]]
-            ],
-            'generationConfig' => [
-                'responseMimeType' => 'application/json',
-                'temperature' => 0.65,
-            ]
-        ];
+        $lastError = null;
 
         foreach ($candidateModels as $model) {
+            $generationConfig = [
+                'responseMimeType' => 'application/json',
+                'temperature' => 0.6,
+                'maxOutputTokens' => 8192,
+            ];
+            if (str_starts_with($model, 'gemini-2.5-')) {
+                $generationConfig['thinkingConfig'] = ['thinkingBudget' => 0];
+            }
+
+            $payload = [
+                'systemInstruction' => [
+                    'parts' => [['text' => "You are a candid, fact-driven Indian education researcher. Write detailed, comprehensive, natural human prose—never brief stubs, marketing fluff, or AI clichés ('world-class', 'cutting-edge', 'delve', 'testament', 'moreover', 'furthermore', 'seamless'). Always return complete valid JSON meeting every requested word-count and item-count target."]]
+                ],
+                'contents' => [
+                    ['parts' => [['text' => $prompt]]]
+                ],
+                'generationConfig' => $generationConfig,
+            ];
+
             try {
                 $response = Http::withOptions(['verify' => !app()->isLocal()])
-                    ->timeout(8)
+                    ->timeout(35)
                     ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}", $payload);
 
                 if ($response->successful()) {
-                    $rawText = $response->json('candidates.0.content.parts.0.text');
-                    if (!$rawText) {
+                    $rawText = $this->extractGeminiResponseText((array) $response->json());
+                    if ($rawText === '') {
+                        $lastError = "Model {$model} returned empty content";
+                        Log::warning($lastError);
                         continue;
                     }
 
-                    // Clean any markdown code blocks
-                    $cleanJson = preg_replace('/^```(?:json)?\s*/i', '', trim($rawText));
-                    $cleanJson = preg_replace('/\s*```$/i', '', $cleanJson);
-
-                    $decoded = json_decode($cleanJson, true);
+                    $decoded = $this->decodeGeminiJson($rawText);
                     if (is_array($decoded) && !empty($decoded['name'])) {
-                        // If website was suggested by Gemini and we don't have scraped official data yet, verify and scrape the suggested official website now
+                        // If website was suggested by Gemini and we don't have scraped official data yet, verify and scrape now
                         $candidateUrl = !empty($decoded['website']) ? trim($decoded['website']) : null;
+                        if ($candidateUrl && !$this->isWebsiteMatchingBrand($candidateUrl, $name)) {
+                            $candidateUrl = null;
+                            $decoded['website'] = '';
+                        }
+
                         if ($candidateUrl && empty($scrapedData)) {
                             $liveScraped = $this->extractOfficialDataFromWebsite($candidateUrl);
                             if ($liveScraped) {
                                 $scrapedData = $liveScraped;
                             } else {
-                                // AI-suggested domain is unreachable or non-existent. Clear hallucinated contacts and handles.
-                                $decoded['website'] = '';
-                                $decoded['social_links'] = [];
-                                $decoded['phone'] = '';
-                                $decoded['email'] = '';
-                                $decoded['address'] = '';
+                                // Only wipe contacts if the domain itself does not resolve in DNS (likely hallucinated).
+                                // Do NOT wipe real domains that merely block cURL via Cloudflare/WAF.
+                                $host = parse_url(preg_match('~^https?://~i', $candidateUrl) ? $candidateUrl : 'https://' . ltrim($candidateUrl, '/'), PHP_URL_HOST);
+                                $resolvedIp = $host ? @gethostbyname($host) : null;
+                                if (!$host || !$resolvedIp || $resolvedIp === $host) {
+                                    $decoded['website'] = '';
+                                    $decoded['social_links'] = [];
+                                    $decoded['phone'] = '';
+                                    $decoded['email'] = '';
+                                    $decoded['address'] = '';
+                                }
                             }
                         }
+
+                        if (is_array($aiMeta)) {
+                            $aiMeta['source'] = 'gemini';
+                            $aiMeta['model'] = $model;
+                            $aiMeta['error'] = null;
+                        }
+
                         return $this->sanitizeProfileData($decoded, $name, $city, $scrapedData);
                     }
+
+                    $lastError = "Model {$model} returned invalid JSON";
+                    Log::warning($lastError . ': ' . substr($rawText, 0, 200));
                 } else {
-                    Log::warning("Gemini model {$model} returned status {$response->status()}: " . substr($response->body(), 0, 200));
+                    $status = $response->status();
+                    $errBody = substr($response->body(), 0, 200);
+                    $lastError = "Model {$model} HTTP {$status}";
+                    Log::warning("Gemini model {$model} returned status {$status}: {$errBody}");
+
+                    // Stop immediately on invalid API key / auth failure rather than wasting retries
+                    if (in_array($status, [401, 403], true)) {
+                        break;
+                    }
                 }
             } catch (\Throwable $e) {
-                Log::warning("Gemini model {$model} request exception: " . $e->getMessage());
+                $lastError = "Model {$model} exception: " . $e->getMessage();
+                Log::warning("Gemini {$lastError}");
                 continue;
             }
+        }
+
+        if (is_array($aiMeta)) {
+            $aiMeta['source'] = 'fallback';
+            $aiMeta['model'] = null;
+            $aiMeta['error'] = $lastError ?: 'All Gemini models failed';
         }
 
         return null;
@@ -1342,16 +1560,26 @@ PROMPT;
             $verifiedSources[] = "Live Official Website ({$scrapedHost})";
         }
 
-        // Category-Specific Heuristics
-        $isSchool = ($category === 'Education') || preg_match('/\b(school|academy|vidyapeeth|public school|convent|kendra)\b/i', $name);
-        $isHospital = ($category === 'Hospitals & Healthcare') || preg_match('/\b(hospital|clinic|healthcare|medical|doctor|nursing)\b/i', $name);
-        $isHotel = ($category === 'Hotels & Hospitality') || preg_match('/\b(hotel|resort|palace|inn|stay|suites|dining)\b/i', $name);
-        $isTech = in_array($category, ['SaaS & Cloud Platforms', 'AI Tools & Models', 'Web Hosting & Servers']) || preg_match('/\b(saas|cloud|software|tech|ai|hosting|app|digital)\b/i', $name);
-        $isEcommerce = ($category === 'E-commerce & Retail') || preg_match('/\b(store|shop|mart|retail|ecommerce|fashion)\b/i', $name);
-        $isFintech = ($category === 'Fintech & Banking') || preg_match('/\b(fintech|bank|pay|finance|capital|wallet)\b/i', $name);
+        // Category-Specific Heuristics (check Coaching BEFORE School so "IIT Academy" / "Career Academy" are never misclassified as schools)
+        $isCoaching = ($category === 'Coaching & Institutes')
+            || (bool) preg_match('/\b(iit|jee|neet|coaching|classes|tutorials|defence|nda|career|allen|matrix|gurukripa|pcp|clc|aakash|kautilya|resonance|fiitjee|narayana|motion|prism|ssc|upsc|ras|banking)\b/i', $name);
+        $isSchool = !$isCoaching && (
+            in_array($category, ['Education', 'Schools & Academies'], true)
+            || (bool) preg_match('/\b(school|vidyapeeth|public school|convent|kendra|senior secondary|international school|primary)\b/i', $name)
+        );
+        $isCollege = !$isCoaching && !$isSchool && (
+            $category === 'Colleges & Universities'
+            || (bool) preg_match('/\b(college|university|institute of technology|polytechnic|mahavidyalaya)\b/i', $name)
+        );
+        $isHostel = ($category === 'Hostels & Libraries') || (bool) preg_match('/\b(hostel|pg|library|reading room|residency)\b/i', $name);
+        $isHospital = in_array($category, ['Hospitals & Healthcare', 'Hospitals & Clinics'], true) || (bool) preg_match('/\b(hospital|clinic|healthcare|medical|doctor|nursing)\b/i', $name);
+        $isHotel = ($category === 'Hotels & Hospitality') || (bool) preg_match('/\b(hotel|resort|palace|inn|stay|suites|dining)\b/i', $name);
+        $isTech = in_array($category, ['SaaS & Cloud Platforms', 'AI Tools & Models', 'Web Hosting & Servers'], true) || (bool) preg_match('/\b(saas|cloud|software|tech|ai|hosting|app|digital)\b/i', $name);
+        $isEcommerce = ($category === 'E-commerce & Retail') || (bool) preg_match('/\b(store|shop|mart|retail|ecommerce|fashion)\b/i', $name);
+        $isFintech = ($category === 'Fintech & Banking') || (bool) preg_match('/\b(fintech|bank|pay|finance|capital|wallet)\b/i', $name);
 
         if ($isSchool) {
-            $catLabel = 'Education';
+            $catLabel = $category === 'Schools & Academies' ? 'Schools & Academies' : 'Education';
             $desc = "{$name} is a premier educational institution located in {$city}. Dedicated to delivering academic excellence, character building, modern smart learning, and integrated foundation programs.";
             $detailedDesc = "<h3>About {$name}</h3><p>{$name} in {$city} is widely recognized for its holistic schooling environment, dedicated faculty mentors, and comprehensive academic standards.</p><h3>Academic Pedagogy</h3><p>Features NCERT/CBSE aligned curricula, interactive smart classrooms, continuous formative assessments, and integrated competitive Olympiad/Foundation coaching.</p><h3>Campus Facilities</h3><p>Provides modern science and computer laboratories, extensive library reading halls, expansive sports grounds, and secure transport facilities.</p>";
             $services = [
@@ -1424,6 +1652,32 @@ PROMPT;
                 ['question' => "How long does shipping take?", 'answer' => "Orders are typically delivered within 2 to 5 business days depending on your delivery PIN code."]
             ];
             $tags = [$name, "Online Shopping", "Retail Store", "E-commerce", "Quality Products"];
+        } elseif ($isHostel) {
+            $catLabel = 'Hostels & Libraries';
+            $desc = "{$name} provides student accommodation and focused study spaces in {$city}, supporting competitive exam aspirants with secure rooms, dining, and disciplined daily routines.";
+            $detailedDesc = "<h3>About {$name}</h3><p>{$name} in {$city} caters to outstation students preparing for JEE, NEET, NDA, and board examinations.</p><h3>Rooms, Dining & Security</h3><p>Features furnished rooms, hygienic vegetarian mess options, power backup, CCTV coverage, and warden supervision.</p>";
+            $services = [
+                ['id' => 'serv-1-' . time(), 'name' => 'Single / Double Occupancy Room + Mess', 'price' => '₹7,000 - ₹11,500 / Month', 'description' => 'Furnished student room with bed, study table, cooler/AC option, daily housekeeping, and three hygienic meals plus evening snacks.'],
+                ['id' => 'serv-2-' . time(), 'name' => 'Silent Self-Study Library Seat', 'price' => '₹800 - ₹1,500 / Month', 'description' => 'Dedicated cubicle desk with charging point, high-speed Wi-Fi, drinking water, and quiet exam-focused environment.']
+            ];
+            $faqs = [
+                ['question' => "Is mess food included in the monthly hostel fee at {$name}?", 'answer' => "Yes, standard hostel packages typically include breakfast, lunch, evening tea/snacks, and dinner prepared in the in-house mess."],
+                ['question' => "What security and curfew rules are followed?", 'answer' => "Hostels maintain entry/exit registers, CCTV monitoring in common areas, warden supervision, and evening study-hour discipline."]
+            ];
+            $tags = [$name, "Hostel in {$city}", "Student PG {$city}", "Library in {$city}", $city];
+        } elseif ($isCollege) {
+            $catLabel = 'Colleges & Universities';
+            $desc = "{$name} is a higher education institution in {$city} offering undergraduate and postgraduate academic programs with campus facilities and placement guidance.";
+            $detailedDesc = "<h3>About {$name}</h3><p>{$name} in {$city} offers structured degree programs, practical labs, library resources, and student support services.</p>";
+            $services = [
+                ['id' => 'serv-1-' . time(), 'name' => 'Undergraduate Degree Programs', 'price' => 'Annual Tuition Basis', 'description' => 'Structured semester-based programs with classroom teaching, laboratory practicals, and university exam preparation.'],
+                ['id' => 'serv-2-' . time(), 'name' => 'Postgraduate & Diploma Courses', 'price' => 'Annual Tuition Basis', 'description' => 'Specialized advanced study tracks focused on academic research, skill building, and career readiness.']
+            ];
+            $faqs = [
+                ['question' => "How can students apply for admission at {$name}?", 'answer' => "Admissions are accepted through the campus admission desk or official website based on qualifying exam scores and eligibility criteria."],
+                ['question' => "Does {$name} offer hostel and placement support?", 'answer' => "Campus counselling desks can confirm current hostel availability, transport routes, and training/placement cell activities."]
+            ];
+            $tags = [$name, "College in {$city}", "Higher Education {$city}", "Admissions {$city}", $city];
         } elseif ($isFintech) {
             $catLabel = 'Fintech & Banking';
             $desc = "{$name} provides modern financial technology solutions, seamless digital payment infrastructures, and transparent wealth management tools.";

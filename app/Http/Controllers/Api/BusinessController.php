@@ -139,7 +139,7 @@ class BusinessController extends Controller
                 if ($request->has($field) && is_string($request->$field)) {
                     $decoded = base64_decode($request->$field, true);
                     if ($decoded !== false) {
-                        $request->merge([$field => urldecode($decoded)]);
+                        $request->merge([$field => rawurldecode($decoded)]);
                     }
                 }
             }
@@ -292,7 +292,7 @@ class BusinessController extends Controller
                 if ($request->has($field) && is_string($request->$field)) {
                     $decoded = base64_decode($request->$field, true);
                     if ($decoded !== false) {
-                        $request->merge([$field => urldecode($decoded)]);
+                        $request->merge([$field => rawurldecode($decoded)]);
                     }
                 }
             }
@@ -493,11 +493,21 @@ class BusinessController extends Controller
         }
 
         try {
-            $response = Http::timeout(8)
-                ->withHeaders([
-                    'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-                    'Accept' => 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
-                ])
+            $parsedUrl = parse_url($url);
+            $referer = !empty($parsedUrl['scheme']) && !empty($parsedUrl['host'])
+                ? $parsedUrl['scheme'] . '://' . $parsedUrl['host'] . '/'
+                : '';
+
+            $headers = [
+                'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+                'Accept' => 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+            ];
+            if ($referer !== '') {
+                $headers['Referer'] = $referer;
+            }
+
+            $response = Http::timeout(12)
+                ->withHeaders($headers)
                 ->get($url);
 
             if (!$response->successful() || empty($response->body())) {

@@ -52,21 +52,27 @@ function Edit({ auth, business }) {
 	const [scrapeMessage, setScrapeMessage] = useState(null);
 	const [aiStepMessage, setAiStepMessage] = useState("");
 	const [aiSuccessMessage, setAiSuccessMessage] = useState(null);
+	const [aiWarningMessage, setAiWarningMessage] = useState(null);
 	const [aiError, setAiError] = useState(null);
 	const [verifiedSources, setVerifiedSources] = useState([]);
 	useEffect(() => {
 		const defaultCategories = [
+			"Coaching & Institutes",
+			"Schools & Academies",
+			"Education",
+			"Hostels & Libraries",
+			"Colleges & Universities",
+			"Hospitals & Clinics",
+			"Hospitals & Healthcare",
+			"Hotels & Hospitality",
+			"E-commerce & Retail",
 			"SaaS & Cloud Platforms",
 			"AI Tools & Models",
-			"E-commerce & Retail",
-			"Hospitals & Healthcare",
 			"Web Hosting & Servers",
-			"Coaching & Institutes",
-			"Hotels & Hospitality",
-			"Fintech & Banking",
-			"Education"
+			"Fintech & Banking"
 		];
-		if (business.category_name && !defaultCategories.includes(business.category_name)) defaultCategories.push(business.category_name);
+		const currentCat = business.categoryName || business.category_name;
+		if (currentCat && !defaultCategories.includes(currentCat)) defaultCategories.push(currentCat);
 		setCategories(defaultCategories);
 	}, []);
 	const handleChange = (e) => {
@@ -196,16 +202,17 @@ function Edit({ auth, business }) {
 		setIsAiResearching(true);
 		setAiError(null);
 		setAiSuccessMessage(null);
+		setAiWarningMessage(null);
 		setAiStepMessage(`Deep researching "${queryName}" across official portals & educational directories...`);
 		const timer1 = setTimeout(() => {
-			setAiStepMessage(`Verifying official website, contact helpline & campus address in ${aiCity}...`);
-		}, 2200);
+			setAiStepMessage(`Scraping official website, contact helpline, address, courses & fees in ${aiCity}...`);
+		}, 3e3);
 		const timer2 = setTimeout(() => {
-			setAiStepMessage(`Compiling courses, realistic fees, official YouTube/social handles & FAQs...`);
-		}, 5e3);
+			setAiStepMessage(`Generating detailed guide (850-1200 words), courses, official handles & FAQs...`);
+		}, 8e3);
 		const timer3 = setTimeout(() => {
-			setAiStepMessage(`Structuring short overview and comprehensive rich HTML about sections...`);
-		}, 8500);
+			setAiStepMessage(`Finalizing rich HTML sections & verifying extracted details (may take 15-35s)...`);
+		}, 16e3);
 		let targetWebsite = (aiWebsite || "").trim();
 		if (!targetWebsite && formData.website) {
 			const host = formData.website.toLowerCase();
@@ -217,15 +224,15 @@ function Edit({ auth, business }) {
 				city: aiCity.trim() || "Sikar",
 				category: formData.category_name || "Coaching & Institutes",
 				website: targetWebsite
-			});
+			}, { timeout: 11e4 });
 			clearTimeout(timer1);
 			clearTimeout(timer2);
 			clearTimeout(timer3);
 			if (response.data && response.data.success && response.data.data) {
 				const d = response.data.data;
 				const finalName = queryName || d.name;
-				if (d.website) setAiWebsite(d.website);
-				else setAiWebsite("");
+				const resolvedWebsite = d.website || targetWebsite || "";
+				setAiWebsite(resolvedWebsite);
 				setFormData((prev) => ({
 					...prev,
 					name: finalName,
@@ -233,7 +240,7 @@ function Edit({ auth, business }) {
 					category_name: d.category_name || prev.category_name || "Coaching & Institutes",
 					description: d.description || "",
 					detailed_description: d.detailed_description || "",
-					website: d.website || "",
+					website: resolvedWebsite,
 					phone: d.phone || "",
 					email: d.email || "",
 					logo_url: d.logo_url || "",
@@ -253,9 +260,11 @@ function Edit({ auth, business }) {
 						linkedin: d.social_links?.linkedin || ""
 					}
 				}));
-				if (Array.isArray(d.verified_sources) && d.verified_sources.length > 0) setVerifiedSources(d.verified_sources);
+				setVerifiedSources(Array.isArray(d.verified_sources) ? d.verified_sources : []);
 				setAiPromptName(finalName);
-				setAiSuccessMessage(`Deep research complete for "${finalName}"! Short overview (40-70 words), long comprehensive guide, verified official handles, courses, and FAQs have all been auto-populated.`);
+				const stats = `Short: ${(d.description || "").trim().split(/\s+/).filter(Boolean).length}w · Full Guide: ${(d.detailed_description || "").replace(/<[^>]+>/g, " ").trim().split(/\s+/).filter(Boolean).length}w · Courses: ${Array.isArray(d.services) ? d.services.length : 0} · FAQs: ${Array.isArray(d.faqs) ? d.faqs.length : 0} · Social Handles: ${d.social_links ? Object.values(d.social_links).filter(Boolean).length : 0}`;
+				if (d.ai_source === "fallback") setAiWarningMessage(`Live AI model unavailable right now, so template + scraped website data was filled (${stats}). ${response.data.ai_error ? `Reason: ${response.data.ai_error}. ` : ""}Please review the fields or click Retry.`);
+				else setAiSuccessMessage(`Deep research complete for "${finalName}" (${d.ai_model || "Gemini AI"})! ${stats}.`);
 			} else setAiError("Could not complete AI research. Please try again.");
 		} catch (err) {
 			clearTimeout(timer1);
@@ -281,7 +290,7 @@ function Edit({ auth, business }) {
 			const submitData = new FormData();
 			Object.keys(formData).forEach((key) => {
 				if (key === "faqs") {
-					const cleanedFaqs = formData.faqs.filter((f) => f.question && f.question.trim() !== "");
+					const cleanedFaqs = formData.faqs.filter((f) => f.question && f.question.trim() !== "" && f.answer && f.answer.trim() !== "");
 					submitData.append(key, window.btoa(encodeURIComponent(JSON.stringify(cleanedFaqs))));
 				} else if (key === "services") {
 					const cleanedServices = formData.services.filter((s) => s.name && s.name.trim() !== "");
@@ -311,8 +320,16 @@ function Edit({ auth, business }) {
 				}, 2e3);
 			}
 		} catch (error) {
-			if (error.response && error.response.data.errors) setErrors(error.response.data.errors);
-			else setErrors({ general: "Something went wrong. Please try again." });
+			if (error.response && error.response.data.errors) {
+				const errs = error.response.data.errors;
+				if (!errs.general) {
+					const firstMsg = Object.values(errs).flat()[0];
+					setErrors({
+						...errs,
+						general: firstMsg || "Please check the highlighted fields and try again."
+					});
+				} else setErrors(errs);
+			} else setErrors({ general: error.response?.data?.message || "Something went wrong. Please try again." });
 		} finally {
 			setLoading(false);
 		}
@@ -543,6 +560,28 @@ function Edit({ auth, business }) {
 													children: "Short overview, deep about guide, verified phone, website, and official social handles auto-fill ho chuke hain."
 												})
 											]
+										})]
+									}),
+									aiWarningMessage && !isAiResearching && /* @__PURE__ */ jsxs("div", {
+										className: "mt-4 p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-md flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200",
+										children: [/* @__PURE__ */ jsx(AlertCircle, {
+											size: 16,
+											className: "shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
+										}), /* @__PURE__ */ jsxs("div", {
+											className: "flex-1",
+											children: [/* @__PURE__ */ jsx("p", {
+												className: "font-bold",
+												children: aiWarningMessage
+											}), verifiedSources.length > 0 && /* @__PURE__ */ jsxs("div", {
+												className: "flex items-center gap-1.5 flex-wrap mt-1.5",
+												children: [/* @__PURE__ */ jsx("span", {
+													className: "font-semibold text-[11px]",
+													children: "Sources:"
+												}), verifiedSources.map((source, i) => /* @__PURE__ */ jsx("span", {
+													className: "inline-flex items-center px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-[11px] font-medium border border-amber-200 dark:border-amber-700",
+													children: source
+												}, i))]
+											})]
 										})]
 									}),
 									aiError && !isAiResearching && /* @__PURE__ */ jsxs("div", {

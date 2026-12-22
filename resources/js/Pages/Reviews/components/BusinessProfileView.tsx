@@ -320,7 +320,16 @@ const getDefaultCourses = (business: Business): ProductOrService[] => {
   const catName = (business.categoryName || '').toLowerCase();
   const name = (business.name || '').toLowerCase();
 
-  const isSchool = cat.includes('education') || catName.includes('education') || name.includes('school') || name.includes('academy') || name.includes('vidyapeeth');
+  const isCoaching =
+    cat.includes('coaching') ||
+    catName.includes('coaching') ||
+    /(iit|jee|neet|coaching|defence|nda|career|classes|tutorials|prism|matrix|gurukripa|pcp|clc|aakash|kautilya|ssc|upsc|ras|banking)/i.test(name);
+  const isSchool =
+    !isCoaching &&
+    (cat === 'education' ||
+      cat.includes('school') ||
+      catName.includes('school') ||
+      /(school|vidyapeeth|convent|public school|senior secondary)/i.test(name));
   const isHospital = cat.includes('hospital') || catName.includes('hospital') || name.includes('hospital') || name.includes('clinic') || name.includes('healthcare');
   const isHotel = cat.includes('hotel') || catName.includes('hotel') || name.includes('hotel') || name.includes('resort');
   const isTech = cat.includes('saas') || cat.includes('ai') || cat.includes('hosting') || catName.includes('cloud') || catName.includes('software');

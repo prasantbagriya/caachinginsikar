@@ -52,6 +52,7 @@ export default function Create({ auth }) {
     const [scrapeMessage, setScrapeMessage] = useState(null);
     const [aiStepMessage, setAiStepMessage] = useState('');
     const [aiSuccessMessage, setAiSuccessMessage] = useState(null);
+    const [aiWarningMessage, setAiWarningMessage] = useState(null);
     const [aiError, setAiError] = useState(null);
     const [verifiedSources, setVerifiedSources] = useState([]);
 
@@ -59,9 +60,17 @@ export default function Create({ auth }) {
         setCategories([
             'Coaching & Institutes',
             'Schools & Academies',
+            'Education',
             'Hostels & Libraries',
             'Colleges & Universities',
             'Hospitals & Clinics',
+            'Hospitals & Healthcare',
+            'Hotels & Hospitality',
+            'E-commerce & Retail',
+            'SaaS & Cloud Platforms',
+            'AI Tools & Models',
+            'Web Hosting & Servers',
+            'Fintech & Banking',
         ]);
     }, []);
 
@@ -188,19 +197,20 @@ export default function Create({ auth }) {
         setIsAiResearching(true);
         setAiError(null);
         setAiSuccessMessage(null);
+        setAiWarningMessage(null);
         setAiStepMessage(`Deep researching "${queryName}" across official portals & educational directories...`);
 
         const timer1 = setTimeout(() => {
-            setAiStepMessage(`Verifying official website, contact helpline & campus address in ${aiCity}...`);
-        }, 2200);
+            setAiStepMessage(`Scraping official website, contact helpline, address, courses & fees in ${aiCity}...`);
+        }, 3000);
 
         const timer2 = setTimeout(() => {
-            setAiStepMessage(`Compiling courses, realistic fees, official YouTube/social handles & FAQs...`);
-        }, 5000);
+            setAiStepMessage(`Generating detailed guide (850-1200 words), courses, official handles & FAQs...`);
+        }, 8000);
 
         const timer3 = setTimeout(() => {
-            setAiStepMessage(`Structuring short overview and comprehensive rich HTML about sections...`);
-        }, 8500);
+            setAiStepMessage(`Finalizing rich HTML sections & verifying extracted details (may take 15-35s)...`);
+        }, 16000);
 
         // Only pass website if explicitly entered or if relevant to the new queryName
         let targetWebsite = (aiWebsite || '').trim();
@@ -218,7 +228,7 @@ export default function Create({ auth }) {
                 city: aiCity.trim() || 'Sikar',
                 category: formData.category_name || 'Coaching & Institutes',
                 website: targetWebsite
-            });
+            }, { timeout: 110000 });
 
             clearTimeout(timer1);
             clearTimeout(timer2);
@@ -227,11 +237,8 @@ export default function Create({ auth }) {
             if (response.data && response.data.success && response.data.data) {
                 const d = response.data.data;
                 const finalName = queryName || d.name;
-                if (d.website) {
-                    setAiWebsite(d.website);
-                } else {
-                    setAiWebsite('');
-                }
+                const resolvedWebsite = d.website || targetWebsite || '';
+                setAiWebsite(resolvedWebsite);
                 setFormData(prev => ({
                     ...prev,
                     name: finalName,
@@ -239,7 +246,7 @@ export default function Create({ auth }) {
                     category_name: d.category_name || prev.category_name || 'Coaching & Institutes',
                     description: d.description || '',
                     detailed_description: d.detailed_description || '',
-                    website: d.website || '',
+                    website: resolvedWebsite,
                     phone: d.phone || '',
                     email: d.email || '',
                     logo_url: d.logo_url || '',
@@ -260,12 +267,21 @@ export default function Create({ auth }) {
                     }
                 }));
 
-                if (Array.isArray(d.verified_sources) && d.verified_sources.length > 0) {
-                    setVerifiedSources(d.verified_sources);
-                }
-
+                setVerifiedSources(Array.isArray(d.verified_sources) ? d.verified_sources : []);
                 setAiPromptName(finalName);
-                setAiSuccessMessage(`Deep research complete for "${finalName}"! Short overview (40-70 words), long comprehensive guide, verified official handles, courses, and FAQs have all been auto-populated.`);
+
+                const shortWords = (d.description || '').trim().split(/\s+/).filter(Boolean).length;
+                const longWords = (d.detailed_description || '').replace(/<[^>]+>/g, ' ').trim().split(/\s+/).filter(Boolean).length;
+                const svcCount = Array.isArray(d.services) ? d.services.length : 0;
+                const faqCount = Array.isArray(d.faqs) ? d.faqs.length : 0;
+                const socialCount = d.social_links ? Object.values(d.social_links).filter(Boolean).length : 0;
+                const stats = `Short: ${shortWords}w · Full Guide: ${longWords}w · Courses: ${svcCount} · FAQs: ${faqCount} · Social Handles: ${socialCount}`;
+
+                if (d.ai_source === 'fallback') {
+                    setAiWarningMessage(`Live AI model unavailable right now, so template + scraped website data was filled (${stats}). ${response.data.ai_error ? `Reason: ${response.data.ai_error}. ` : ''}Please review the fields or click Retry.`);
+                } else {
+                    setAiSuccessMessage(`Deep research complete for "${finalName}" (${d.ai_model || 'Gemini AI'})! ${stats}.`);
+                }
             } else {
                 setAiError('Could not complete AI research. Please fill manually or try again.');
             }
@@ -300,7 +316,7 @@ export default function Create({ auth }) {
             const submitData = new FormData();
             Object.keys(formData).forEach(key => {
                 if (key === 'faqs') {
-                    const cleanedFaqs = formData.faqs.filter(f => f.question && f.question.trim() !== '');
+                    const cleanedFaqs = formData.faqs.filter(f => f.question && f.question.trim() !== '' && f.answer && f.answer.trim() !== '');
                     submitData.append(key, window.btoa(encodeURIComponent(JSON.stringify(cleanedFaqs))));
                 } else if (key === 'services') {
                     const cleanedServices = formData.services.filter(s => s.name && s.name.trim() !== '');
@@ -346,9 +362,15 @@ export default function Create({ auth }) {
             }
         } catch (error) {
             if (error.response && error.response.data.errors) {
-                setErrors(error.response.data.errors);
+                const errs = error.response.data.errors;
+                if (!errs.general) {
+                    const firstMsg = Object.values(errs).flat()[0];
+                    setErrors({ ...errs, general: firstMsg || 'Please check the highlighted fields and try again.' });
+                } else {
+                    setErrors(errs);
+                }
             } else {
-                setErrors({ general: 'Something went wrong. Please try again.' });
+                setErrors({ general: error.response?.data?.message || 'Something went wrong. Please try again.' });
             }
         } finally {
             setLoading(false);
@@ -533,6 +555,26 @@ export default function Create({ auth }) {
                                                 </div>
                                             )}
                                             <p className="mt-1 opacity-90">Short overview (crisp), long detailed guide (rich HTML), verified phone/website, and official social handles auto-fill ho chuke hain.</p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Warning Notice (Fallback used) */}
+                                {aiWarningMessage && !isAiResearching && (
+                                    <div className="mt-4 p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-md flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                                        <AlertCircle size={16} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                                        <div className="flex-1">
+                                            <p className="font-bold">{aiWarningMessage}</p>
+                                            {verifiedSources.length > 0 && (
+                                                <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                                                    <span className="font-semibold text-[11px]">Sources:</span>
+                                                    {verifiedSources.map((source, i) => (
+                                                        <span key={i} className="inline-flex items-center px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-[11px] font-medium border border-amber-200 dark:border-amber-700">
+                                                            {source}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 )}

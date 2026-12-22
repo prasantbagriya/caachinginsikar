@@ -14,7 +14,7 @@ import { ChevronDown, Grid3X3, MessageSquare } from "lucide-react";
 * @license
 * SPDX-License-Identifier: Apache-2.0
 */
-var BusinessProfileView = React.lazy(() => import("./BusinessProfileView-CgY0KjXw.js").then((module) => ({ default: module.BusinessProfileView })));
+var BusinessProfileView = React.lazy(() => import("./BusinessProfileView-HiQlmNAr.js").then((module) => ({ default: module.BusinessProfileView })));
 var SubmitReviewModal = React.lazy(() => import("./SubmitReviewModal-CndMmpcR.js").then((module) => ({ default: module.SubmitReviewModal })));
 var AiSearchModal = React.lazy(() => import("./AiSearchModal-XXDNlCFr.js").then((module) => ({ default: module.AiSearchModal })));
 var csrfHeaders = () => {
