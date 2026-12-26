@@ -25,12 +25,12 @@ return [
     'settings'      => [
         'default' => [
             'HTML.Doctype'             => 'HTML 4.01 Transitional',
-            'HTML.Allowed'             => 'div[data-youtube-video|class|style|data-faq-block|data-faqs|contenteditable|data-quiz-block|data-question|data-options|data-correct|data-poll-block|data-image-slider|data-images|data-autoscroll|data-centerzoom|data-speed|data-social-embed|data-platform],b,strong,i,em,u,a[href|title|target|rel|class],ul,ol,li,p[style|class],br,span[style|class],img[width|height|alt|src|class|loading|decoding],iframe[src|width|height|class|frameborder|allow|allowfullscreen],h1,h2,h3,h4,h5,h6,blockquote,code,pre,table[class|style],thead,tbody,tr,th[colspan|rowspan|style|class],td[colspan|rowspan|style|class]',
-            'CSS.AllowedProperties'    => 'font,font-size,font-weight,font-style,font-family,text-decoration,padding-left,color,background-color,text-align',
+            'HTML.Allowed'             => 'div[data-youtube-video|class|style|data-faq-block|data-faqs|contenteditable|data-quiz-block|data-question|data-options|data-correct|data-poll-block|data-image-slider|data-images|data-autoscroll|data-centerzoom|data-speed|data-social-embed|data-platform],b,strong,i,em,u,s,sub,sup,mark,a[href|title|target|rel|class],ul[class|data-type],ol[class],li[class|data-type|data-checked],p[style|class],br,span[style|class],img[width|height|alt|src|class|style|loading|decoding],iframe[src|width|height|class|style|frameborder|allow|allowfullscreen],video[src|controls|width|height|poster|preload|style],source[src|type],h1[style|class],h2[style|class],h3[style|class],h4[style|class],h5[style|class],h6[style|class],blockquote[style|class],code,pre,table[class|style],thead,tbody,tr,th[colspan|rowspan|style|class],td[colspan|rowspan|style|class]',
+            'CSS.AllowedProperties'    => 'font,font-size,font-weight,font-style,font-family,text-decoration,padding-left,color,background-color,text-align,margin,max-width,width,height',
             'AutoFormat.AutoParagraph' => false,
             'AutoFormat.RemoveEmpty'   => false,
             'HTML.SafeIframe'          => 'true',
-            'URI.SafeIframeRegexp'     => '%^(http://|https://|//)(www.youtube.com/embed/|player.vimeo.com/video/)%',
+            'URI.SafeIframeRegexp'     => '%^(http://|https://|//)(www\.youtube\.com/embed/|www\.youtube-nocookie\.com/embed/|player\.vimeo\.com/video/)%',
             'Attr.AllowedFrameTargets' => ['_blank'],
         ],
         'test'    => [
@@ -123,6 +123,12 @@ return [
             ['iframe', 'allow', 'Text'],
             ['a', 'class', 'Text'],
             ['img', 'class', 'Text'],
+            ['img', 'style', 'Text'],
+            ['iframe', 'style', 'Text'],
+            ['video', 'style', 'Text'],
+            ['ul', 'data-type', 'Text'],
+            ['li', 'data-type', 'Text'],
+            ['li', 'data-checked', 'Text'],
             ['p', 'class', 'Text'],
         ],
         'custom_elements' => [

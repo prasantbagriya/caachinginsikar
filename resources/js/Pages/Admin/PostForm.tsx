@@ -4,7 +4,7 @@
 
 import { useState, useEffect, useCallback, useTransition, useRef } from 'react';
 import { router } from '@inertiajs/react';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, useEditorState, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
@@ -307,7 +307,7 @@ const headerSelectStyle: React.CSSProperties = { border: 'none', background: 'tr
 const metaSelectStyle: React.CSSProperties = { width: '100%', padding: '9px 12px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '13px', fontWeight: 500, background: '#fff', color: '#0f172a', fontFamily: 'inherit', boxSizing: 'border-box', outline: 'none' };
 const editorWrapperStyle: React.CSSProperties = { background: '#fff', minHeight: '100vh', position: 'relative', maxWidth: '1200px', margin: '0 auto', width: '100%', borderRadius: '0', border: 'none', boxShadow: 'none' };
 const bubbleMenuStyle: React.CSSProperties = { background: 'rgba(255,255,255,0.95)', backdropFilter: 'blur(16px)', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '6px', display: 'flex', gap: '6px', boxShadow: '0 20px 40px -10px rgba(0,0,0,0.1)', zIndex: 1000 };
-const modalBackdropStyle: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.4)', backdropFilter: 'blur(8px)', zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center' };
+const modalBackdropStyle: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.4)', backdropFilter: 'blur(8px)', zIndex: 2500000, display: 'flex', alignItems: 'center', justifyContent: 'center' };
 const modalContentStyle: React.CSSProperties = { background: '#fff', width: '92%', maxWidth: '850px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', borderRadius: '24px', overflow: 'hidden', boxShadow: '0 30px 60px -15px rgba(0,0,0,0.3)', fontFamily: 'inherit' };
 const modalHeaderStyle: React.CSSProperties = { padding: '24px 40px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fafcff' };
 const closeModalBtn: React.CSSProperties = { border: 'none', background: '#f1f5f9', padding: '10px', borderRadius: '12px', cursor: 'pointer', whiteSpace: 'nowrap', transition: 'background 0.2s', color: '#475569', fontFamily: 'inherit' };
@@ -502,7 +502,10 @@ export default function PostForm({ post }: PostFormProps) {
    const [snippetScore, setSnippetScore] = useState(0);
    const [snippetTips, setSnippetTips] = useState<string[]>([]);
    const [helpfulScore, setHelpfulScore] = useState(0);
-   const [userIntent, setUserIntent] = useState<'informational' | 'transactional' | 'navigational'>('informational');
+   const [userIntent, setUserIntent] = useState<'informational' | 'transactional' | 'navigational'>(() => {
+      const saved = post?.searchIntent;
+      return saved === 'transactional' || saved === 'navigational' ? saved : 'informational';
+   });
    // ✅ GEO SEO 2026: Geographic targeting state
    const [targetRegion] = useState<string>(post?.targetRegion || 'IN');
    const [targetLanguage] = useState<string>(post?.targetLanguage || 'en-IN');
@@ -887,7 +890,7 @@ export default function PostForm({ post }: PostFormProps) {
    const [factCheckerRole, setFactCheckerRole] = useState(post?.factCheckerRole || 'Editorial Reviewer');
 
    const [activeTab, setActiveTab] = useState<'editor' | 'seo' | 'eeat' | 'schema' | 'snippets' | 'strategy' | 'guardian' | 'meta' | 'ai_research' | 'facebook' | 'x' | 'pinterest' | 'instagram' | 'linkedin'>('editor');
-   const [, setPreviewMode] = useState<'none' | 'google' | 'social' | 'mobile'>('none');
+   const [previewMode, setPreviewMode] = useState<'none' | 'google' | 'social' | 'mobile'>('none');
    const [distractionFree, setDistractionFree] = useState(false);
    const [lastSaved, setLastSaved] = useState<string | null>(null);
    const [isPending, startTransition] = useTransition();
@@ -1388,7 +1391,9 @@ export default function PostForm({ post }: PostFormProps) {
 
    const [seoScore, setSeoScore] = useState(0);
    const [isIndexing, setIsIndexing] = useState(false);
-   const [indexStatus, setIndexStatus] = useState<'idle' | 'success'>('idle');
+   const [indexStatus, setIndexStatus] = useState<'idle' | 'success' | 'error'>('idle');
+   const [indexMessage, setIndexMessage] = useState<string>('');
+   const hadFaqBlockRef = useRef<boolean>(false);
    const [tableOfContents, setTableOfContents] = useState<{ id: string; text: string; level: number }[]>([]);
    const [entities, setEntities] = useState<{ name: string; type: string }[]>([]);
 
@@ -1497,6 +1502,7 @@ export default function PostForm({ post }: PostFormProps) {
       } else {
          editor.chain().focus().insertContent({ type: 'faqBlock', attrs: { items: validFaqs } }).run();
       }
+      hadFaqBlockRef.current = true;
       // Sync with post FAQs schema so SEO JSON-LD is populated
       setFaqs(validFaqs);
       setFaqModalOpen(false);
@@ -1550,17 +1556,28 @@ export default function PostForm({ post }: PostFormProps) {
 
    const handleSliderImageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
       const files = event.target.files;
-      if (!files) return;
+      if (!files || files.length === 0) return;
       for (let i = 0; i < files.length; i++) {
          const formData = new FormData();
          formData.append('file', files[i]);
          try {
-            /* handleUpload is mocked */ const result: any = { success: true, url: "" };
-            if (result.success && result.url) {
+            const res = await fetch((typeof window !== 'undefined' && window.BASE_PATH ? window.BASE_PATH : '') + '/api/admin/upload', {
+               method: 'POST',
+               headers: getCsrfHeaders(),
+               body: formData
+            });
+            const result = await res.json();
+            if (res.ok && result.success && result.url) {
                setSliderImages(prev => [...prev, { src: result.url, alt: '' }]);
+            } else {
+               alert(`Slider image upload failed: ${result.message || result.error || 'Unknown error'}`);
             }
-         } catch (error) { console.error('Slider image upload failed:', error); }
+         } catch (error) {
+            console.error('Slider image upload failed:', error);
+            alert('Slider image upload failed. Please check connection and file size limits.');
+         }
       }
+      event.target.value = '';
    };
 
    const handleOpenLinkModal = () => {
@@ -1639,19 +1656,21 @@ export default function PostForm({ post }: PostFormProps) {
       const formData = new FormData();
       formData.append('file', file);
       try {
-         const res = await fetch((typeof window !== 'undefined' && window.BASE_PATH ? window.BASE_PATH : '') + '/api/admin/upload', { method: 'POST', body: formData });
+         const res = await fetch((typeof window !== 'undefined' && window.BASE_PATH ? window.BASE_PATH : '') + '/api/admin/upload', { method: 'POST', headers: getCsrfHeaders(), body: formData });
          const result = await res.json();
-         if (result.success && result.url && editor) {
+         if (res.ok && result.success && result.url && editor) {
             editor.chain().focus().setImage({ src: result.url, alt: '' }).run();
             setTimeout(() => {
                handleOpenImageModal();
             }, 100);
          } else {
-            alert(`Upload failed: ${result.error || 'Unknown error'}`);
+            alert(`Upload failed: ${result.message || result.error || 'Unknown error'}`);
          }
       } catch (error) {
          console.error('Upload failed:', error);
          alert('Upload failed. Please check connection and file size limits.');
+      } finally {
+         event.target.value = '';
       }
    };
 
@@ -1661,9 +1680,9 @@ export default function PostForm({ post }: PostFormProps) {
       const formData = new FormData();
       formData.append('file', file);
       try {
-         const res = await fetch((typeof window !== 'undefined' && window.BASE_PATH ? window.BASE_PATH : '') + '/api/admin/upload', { method: 'POST', body: formData });
+         const res = await fetch((typeof window !== 'undefined' && window.BASE_PATH ? window.BASE_PATH : '') + '/api/admin/upload', { method: 'POST', headers: getCsrfHeaders(), body: formData });
          const result = await res.json();
-         if (result.success && result.url) {
+         if (res.ok && result.success && result.url) {
             setCoverImage(result.url);
          } else {
             alert(`Cover upload failed: ${result.message || result.error || 'Unknown error'}`);
@@ -1671,6 +1690,8 @@ export default function PostForm({ post }: PostFormProps) {
       } catch (error) {
          console.error('Cover upload failed:', error);
          alert('Cover photo upload failed. Please check connection and file size limits.');
+      } finally {
+         event.target.value = '';
       }
    };
 
@@ -1687,12 +1708,19 @@ export default function PostForm({ post }: PostFormProps) {
       const formData = new FormData();
       formData.append('file', file);
       try {
-         const res = await fetch((typeof window !== 'undefined' && window.BASE_PATH ? window.BASE_PATH : '') + '/api/admin/upload', { method: 'POST', body: formData });
+         const res = await fetch((typeof window !== 'undefined' && window.BASE_PATH ? window.BASE_PATH : '') + '/api/admin/upload-video', { method: 'POST', headers: getCsrfHeaders(), body: formData });
          const result = await res.json();
-         if (result.success && result.url && editor) {
+         if (res.ok && result.success && result.url && editor) {
             editor.chain().focus().insertContent({ type: 'video', attrs: { src: result.url } }).run();
+         } else {
+            alert(`Video upload failed: ${result.message || result.error || 'Only MP4/WebM videos up to 50MB are supported.'}`);
          }
-      } catch (error) { console.error('Video upload failed:', error); }
+      } catch (error) {
+         console.error('Video upload failed:', error);
+         alert('Video upload failed. Please check connection and file size limits.');
+      } finally {
+         event.target.value = '';
+      }
    };
 
    useEffect(() => {
@@ -1700,6 +1728,19 @@ export default function PostForm({ post }: PostFormProps) {
       const style = document.createElement('style');
       style.innerHTML = `
       .ProseMirror { outline: none !important; min-height: 800px; font-size: 19px; line-height: 1.8; color: #1e293b; transition: all 0.3s ease; }
+      .ProseMirror p { margin: 0 0 1em 0; }
+      .ProseMirror h1 { font-size: 2.1em; font-weight: 900; line-height: 1.2; margin: 1.2em 0 0.5em 0; color: #0f172a; letter-spacing: -0.02em; }
+      .ProseMirror h2 { font-size: 1.6em; font-weight: 800; line-height: 1.3; margin: 1.1em 0 0.5em 0; color: #0f172a; letter-spacing: -0.01em; }
+      .ProseMirror h3 { font-size: 1.3em; font-weight: 700; line-height: 1.35; margin: 1em 0 0.45em 0; color: #1e293b; }
+      .ProseMirror h4 { font-size: 1.12em; font-weight: 700; line-height: 1.4; margin: 0.9em 0 0.4em 0; color: #334155; }
+      .ProseMirror ul { list-style-type: disc; padding-left: 1.5em; margin: 0 0 1em 0; }
+      .ProseMirror ol { list-style-type: decimal; padding-left: 1.5em; margin: 0 0 1em 0; }
+      .ProseMirror blockquote { border-left: 4px solid #3b82f6; padding: 0.6em 1.1em; margin: 1.2em 0; color: #475569; background: #f8fafc; font-style: italic; border-radius: 0 10px 10px 0; }
+      .ProseMirror table { border-collapse: collapse; width: 100%; margin: 1.2em 0; }
+      .ProseMirror th, .ProseMirror td { border: 1px solid #cbd5e1; padding: 10px 12px; text-align: left; }
+      .ProseMirror th { background: #f1f5f9; font-weight: 700; }
+      .ProseMirror mark { background: #fef08a; padding: 0 2px; border-radius: 3px; }
+      .ProseMirror a { color: #2563eb; text-decoration: underline; }
       .ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; color: #94a3b8; pointer-events: none; height: 0; font-style: italic; }
       .sovereign-editor-v5-fixed * { box-sizing: border-box; }
       .prose-container { width: 100%; }
@@ -1710,7 +1751,7 @@ export default function PostForm({ post }: PostFormProps) {
 
    const editor = useEditor({
       extensions: [
-         StarterKit.configure({ heading: { levels: [1, 2, 3, 4] } }),
+         StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: false, underline: false }),
          Image, Link.configure({ openOnClick: false }), Underline,
          Table.configure({ resizable: true }), TableRow, TableHeader, TableCell,
          CharacterCount, Typography, Highlight, TextAlign.configure({ types: ['heading', 'paragraph'] }),
@@ -1792,6 +1833,152 @@ export default function PostForm({ post }: PostFormProps) {
       },
    });
 
+   // Subscribe ONLY to active block/formatting state so TipTap v3 updates the toolbar
+   // on every click, arrow key, or selection change without re-rendering on every keystroke.
+   const toolbarState = useEditorState({
+      editor,
+      selector: ({ editor: ed }) => {
+         if (!ed) {
+            return {
+               blockType: 'p',
+               fontSize: '',
+               textColor: '',
+               bold: false,
+               italic: false,
+               underline: false,
+               strike: false,
+               highlight: false,
+               alignLeft: false,
+               alignCenter: false,
+               alignRight: false,
+               bulletList: false,
+               orderedList: false,
+               blockquote: false,
+               link: false,
+               faqBlock: false,
+               quizBlock: false,
+               pollBlock: false,
+               imageSlider: false,
+               image: false,
+               canUndo: false,
+               canRedo: false,
+            };
+         }
+
+         let blockType = 'p';
+         if (ed.isActive('heading', { level: 1 })) blockType = '1';
+         else if (ed.isActive('heading', { level: 2 })) blockType = '2';
+         else if (ed.isActive('heading', { level: 3 })) blockType = '3';
+         else if (ed.isActive('heading', { level: 4 })) blockType = '4';
+         else if (ed.isActive('blockquote')) blockType = 'blockquote';
+
+         const textStyleAttrs = ed.getAttributes('textStyle') || {};
+         return {
+            blockType,
+            fontSize: typeof textStyleAttrs.fontSize === 'string' ? textStyleAttrs.fontSize : '',
+            textColor: typeof textStyleAttrs.color === 'string' ? textStyleAttrs.color : '',
+            bold: ed.isActive('bold'),
+            italic: ed.isActive('italic'),
+            underline: ed.isActive('underline'),
+            strike: ed.isActive('strike'),
+            highlight: ed.isActive('highlight'),
+            alignLeft: ed.isActive({ textAlign: 'left' }),
+            alignCenter: ed.isActive({ textAlign: 'center' }),
+            alignRight: ed.isActive({ textAlign: 'right' }),
+            bulletList: ed.isActive('bulletList'),
+            orderedList: ed.isActive('orderedList'),
+            blockquote: ed.isActive('blockquote'),
+            link: ed.isActive('link'),
+            faqBlock: ed.isActive('faqBlock'),
+            quizBlock: ed.isActive('quizBlock'),
+            pollBlock: ed.isActive('pollBlock'),
+            imageSlider: ed.isActive('imageSlider'),
+            image: ed.isActive('image'),
+            canUndo: ed.can().undo(),
+            canRedo: ed.can().redo(),
+         };
+      },
+   });
+
+   const handleBlockTypeChange = (val: string) => {
+      if (!editor) return;
+      if (val === 'p') {
+         if (editor.isActive('blockquote')) {
+            editor.chain().focus().lift('blockquote').setParagraph().run();
+         } else {
+            editor.chain().focus().setParagraph().run();
+         }
+      } else if (val === 'blockquote') {
+         if (!editor.isActive('blockquote')) {
+            editor.chain().focus().toggleBlockquote().run();
+         }
+      } else {
+         const level = parseInt(val, 10) as 1 | 2 | 3 | 4;
+         if (editor.isActive('blockquote')) {
+            editor.chain().focus().lift('blockquote').setHeading({ level }).run();
+         } else {
+            editor.chain().focus().setHeading({ level }).run();
+         }
+      }
+   };
+
+   const handleFontSizeChange = (size: string) => {
+      if (!editor) return;
+      if (!size) {
+         (editor.chain().focus() as any).unsetFontSize().run();
+      } else {
+         editor.chain().focus().setMark('textStyle', { fontSize: size }).run();
+      }
+   };
+
+   const scrollToTocHeading = (index: number) => {
+      if (typeof document === 'undefined') return;
+      const headings = document.querySelectorAll('.tiptap-content .ProseMirror h2, .tiptap-content .ProseMirror h3, .tiptap-content .ProseMirror h4');
+      const target = headings[index] as HTMLElement | undefined;
+      if (target) {
+         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+   };
+
+   const handleRequestPriorityCrawl = async () => {
+      const targetUrl = getPostFullUrl();
+      if (!slug && !post?.slug) {
+         setIndexStatus('error');
+         setIndexMessage('Save or set a slug before requesting indexing.');
+         return;
+      }
+      setIsIndexing(true);
+      setIndexStatus('idle');
+      setIndexMessage('');
+      try {
+         const res = await fetch((typeof window !== 'undefined' && window.BASE_PATH ? window.BASE_PATH : '') + '/api/admin/gsc/index-url', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...getCsrfHeaders() },
+            body: JSON.stringify({ url: targetUrl, action: 'URL_UPDATED', force: true }),
+         });
+         const data = await res.json().catch(() => ({}));
+         if (res.ok && data.success) {
+            const firstResult = Array.isArray(data.results) ? data.results[0] : null;
+            if (firstResult && firstResult.success === false) {
+               setIndexStatus('error');
+               setIndexMessage(firstResult.error || firstResult.message || 'GSC rejected the URL request.');
+            } else {
+               setIndexStatus('success');
+               setIndexMessage(`Submitted ${targetUrl} to Google Indexing API.`);
+               setTimeout(() => setIndexStatus('idle'), 5000);
+            }
+         } else {
+            setIndexStatus('error');
+            setIndexMessage(data.error || data.message || `Request failed (${res.status}). Check Google Search Console settings.`);
+         }
+      } catch (err: any) {
+         setIndexStatus('error');
+         setIndexMessage(err?.message || 'Network error while requesting indexing.');
+      } finally {
+         setIsIndexing(false);
+      }
+   };
+
    useEffect(() => {
       if (editor && post && post.faqs && post.faqs.length > 0) {
          let hasFaqBlock = false;
@@ -1799,6 +1986,7 @@ export default function PostForm({ post }: PostFormProps) {
          editor.state.doc.descendants((node, pos) => {
             if (node.type.name === 'faqBlock') {
                hasFaqBlock = true;
+               hadFaqBlockRef.current = true;
                const items = node.attrs.items || [];
                if (items.length === 0) {
                   emptyFaqBlockPos = pos;
@@ -1814,6 +2002,7 @@ export default function PostForm({ post }: PostFormProps) {
                return true;
             });
          } else if (!hasFaqBlock) {
+            hadFaqBlockRef.current = true;
             editor.commands.command(({ tr, state }) => {
                const node = state.schema.nodes.faqBlock.create({ items: post.faqs });
                tr.insert(state.doc.content.size, node);
@@ -1827,6 +2016,15 @@ export default function PostForm({ post }: PostFormProps) {
       const parser = new DOMParser();
       const doc = parser.parseFromString(html, 'text/html');
       const faqBlocks = Array.from(doc.querySelectorAll('div[data-faq-block]'));
+      if (faqBlocks.length === 0) {
+         // Only clear sidebar FAQs if the user actually deleted an existing faqBlock node
+         if (hadFaqBlockRef.current) {
+            hadFaqBlockRef.current = false;
+            setFaqs([]);
+         }
+         return;
+      }
+      hadFaqBlockRef.current = true;
       let allFaqs: { question: string; answer: string }[] = [];
       faqBlocks.forEach(block => {
          try {
@@ -1893,6 +2091,19 @@ export default function PostForm({ post }: PostFormProps) {
       setHumanScore(88);
    }, []);
 
+   // Compute SEO, HCU, Snippet, Visual Health, and TOC on initial load and metadata changes
+   useEffect(() => {
+      if (!editor) return;
+      const html = editor.getHTML();
+      const text = editor.getText();
+      runSeoAudit(html, title, metaDescription, focusKeyword);
+      updateTOC(html);
+      extractEntities(text);
+      analyzeSnippetPotential(text, html);
+      auditVisualHealth(html);
+      calculateHelpfulScore(text, html);
+   }, [editor, title, metaDescription, focusKeyword, runSeoAudit]);
+
    const handleSave = async (published: boolean = true, isAutoSave: boolean = false) => {
       if (!isAutoSave) setIsPublished(published);
       if (!editor) return;
@@ -1933,29 +2144,29 @@ export default function PostForm({ post }: PostFormProps) {
             targetRegion,
             targetLanguage,
             contentScope,
-            // ✅ E-E-A-T Deep Author Authority Signals
-            authorExperienceYears: authorExperienceYears || undefined,
-            authorAwards: authorAwards.length > 0 ? authorAwards : undefined,
-            authorAlumniOf: authorAlumniOf.length > 0 ? authorAlumniOf : undefined,
-            authorKnowsAbout: authorKnowsAbout.length > 0 ? authorKnowsAbout : undefined,
+            // ✅ E-E-A-T Deep Author Authority Signals (send explicit values so clears/unchecks persist)
+            authorExperienceYears: authorExperienceYears || 0,
+            authorAwards,
+            authorAlumniOf,
+            authorKnowsAbout,
             // ✅ E-E-A-T Content Trust Signals
-            keyTakeaways: keyTakeaways.length > 0 ? keyTakeaways : undefined,
-            semanticMentions: semanticMentions.length > 0 ? semanticMentions : undefined,
-            reviewCycleDays: reviewCycleDays || undefined,
-            nextReviewDate: nextReviewDate || undefined,
+            keyTakeaways,
+            semanticMentions,
+            reviewCycleDays: reviewCycleDays || 0,
+            nextReviewDate: nextReviewDate || null,
             // ✅ GSC Policy: Indexing controls & content classification
-            isNoIndex: isNoIndex || undefined,
-            isSponsored: isSponsored || undefined,
-            isPillarPage: isPillarPage || undefined,
-            isAiAssisted: isAiAssisted || undefined,
-            corrections: corrections.length > 0 ? corrections : undefined,
-            focusKeyword: focusKeyword || undefined,
-            lsiKeywords: lsiKeywords.length > 0 ? lsiKeywords : undefined,
+            isNoIndex,
+            isSponsored,
+            isPillarPage,
+            isAiAssisted,
+            corrections,
+            focusKeyword: focusKeyword || '',
+            lsiKeywords,
          };
 
          const res = await fetch((typeof window !== 'undefined' && window.BASE_PATH ? window.BASE_PATH : '') + '/api/admin/posts', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...getCsrfHeaders() },
             body: JSON.stringify({ ...updatedPost, is_autosave: isAutoSave })
          });
          
@@ -2055,10 +2266,10 @@ export default function PostForm({ post }: PostFormProps) {
                       >
                          {/* History Group */}
                          <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().undo().run()} title="Undo">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().undo().run()} title="Undo" style={{ opacity: toolbarState.canUndo ? 1 : 0.45 }}>
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
                             </SovereignToolBtn>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().redo().run()} title="Redo">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().redo().run()} title="Redo" style={{ opacity: toolbarState.canRedo ? 1 : 0.45 }}>
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
                             </SovereignToolBtn>
                          </div>
@@ -2066,16 +2277,16 @@ export default function PostForm({ post }: PostFormProps) {
 
                          {/* Formatting Group */}
                          <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleBold().run()} active={editor?.isActive('bold')} title="Bold">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleBold().run()} active={toolbarState.bold} title="Bold">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/><path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/></svg>
                             </SovereignToolBtn>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleItalic().run()} active={editor?.isActive('italic')} title="Italic">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleItalic().run()} active={toolbarState.italic} title="Italic">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="19" y1="4" x2="10" y2="4"/><line x1="14" y1="20" x2="5" y2="20"/><line x1="15" y1="4" x2="9" y2="20"/></svg>
                             </SovereignToolBtn>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleUnderline().run()} active={editor?.isActive('underline')} title="Underline">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleUnderline().run()} active={toolbarState.underline} title="Underline">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M6 3v7a6 6 0 0 0 6 6 6 6 0 0 0 6-6V3"/><line x1="4" y1="21" x2="20" y2="21"/></svg>
                             </SovereignToolBtn>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleStrike().run()} active={editor?.isActive('strike')} title="Strikethrough">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleStrike().run()} active={toolbarState.strike} title="Strikethrough">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="5" y1="12" x2="19" y2="12"/><path d="M16 4h-7a4 4 0 0 0-4 4 4 4 0 0 0 4 4h7a4 4 0 0 1 4 4 4 4 0 0 1-4 4h-7"/></svg>
                             </SovereignToolBtn>
                          </div>
@@ -2084,29 +2295,29 @@ export default function PostForm({ post }: PostFormProps) {
                          {/* Structure Group */}
                          <div style={{ ...headerSelectWrapper, flexShrink: 0 }}>
                             <select 
-                               onChange={(e) => {
-                                  const val = e.target.value;
-                                  if (val === 'p') editor?.chain().focus().setParagraph().run();
-                                  else editor?.chain().focus().toggleHeading({ level: parseInt(val) as any }).run();
-                               }}
-                               value={editor?.isActive('heading', { level: 1 }) ? '1' : editor?.isActive('heading', { level: 2 }) ? '2' : editor?.isActive('heading', { level: 3 }) ? '3' : editor?.isActive('heading', { level: 4 }) ? '4' : 'p'}
+                               aria-label="Text block type"
+                               onChange={(e) => handleBlockTypeChange(e.target.value)}
+                               value={toolbarState.blockType}
                                style={headerSelectStyle}
                             >
-                               <option value="p">Normal</option>
-                               <option value="1">Major Heading</option>
-                               <option value="2">Heading</option>
-                               <option value="3">Sub-heading</option>
-                               <option value="4">Minor Heading</option>
+                               <option value="p">Normal (Paragraph)</option>
+                               <option value="1">Heading 1 (Major)</option>
+                               <option value="2">Heading 2</option>
+                               <option value="3">Heading 3 (Sub-heading)</option>
+                               <option value="4">Heading 4 (Minor)</option>
+                               <option value="blockquote">Quote</option>
                             </select>
                             <div style={{ width: '1px', height: '16px', background: '#e2e8f0', margin: '0 8px' }} />
                             <select 
-                               onChange={(e) => {
-                                  const size = e.target.value;
-                                  editor?.chain().focus().setMark('textStyle', { fontSize: size }).run();
-                               }}
-                               style={{ ...headerSelectStyle, width: '60px' }}
+                               aria-label="Font size"
+                               value={toolbarState.fontSize}
+                               onChange={(e) => handleFontSizeChange(e.target.value)}
+                               style={{ ...headerSelectStyle, width: '70px' }}
                             >
-                               <option value="16px">Size</option>
+                               <option value="">Size</option>
+                               {toolbarState.fontSize && !['12px', '14px', '16px', '18px', '20px', '24px', '30px', '36px', '48px', '60px', '72px'].includes(toolbarState.fontSize) && (
+                                  <option value={toolbarState.fontSize}>{toolbarState.fontSize}</option>
+                               )}
                                {['12px', '14px', '16px', '18px', '20px', '24px', '30px', '36px', '48px', '60px', '72px'].map(size => (
                                   <option key={size} value={size}>{size}</option>
                                ))}
@@ -2116,13 +2327,13 @@ export default function PostForm({ post }: PostFormProps) {
 
                          {/* Alignment Group */}
                          <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().setTextAlign('left').run()} active={editor?.isActive({ textAlign: 'left' })} title="Left Align">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().setTextAlign('left').run()} active={toolbarState.alignLeft} title="Left Align">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></svg>
                             </SovereignToolBtn>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().setTextAlign('center').run()} active={editor?.isActive({ textAlign: 'center' })} title="Center Align">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().setTextAlign('center').run()} active={toolbarState.alignCenter} title="Center Align">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="18" y1="10" x2="6" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="18" y1="18" x2="6" y2="18"/></svg>
                             </SovereignToolBtn>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().setTextAlign('right').run()} active={editor?.isActive({ textAlign: 'right' })} title="Right Align">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().setTextAlign('right').run()} active={toolbarState.alignRight} title="Right Align">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="21" y1="10" x2="7" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="21" y1="18" x2="7" y2="18"/></svg>
                             </SovereignToolBtn>
                          </div>
@@ -2130,10 +2341,10 @@ export default function PostForm({ post }: PostFormProps) {
 
                          {/* Lists Group */}
                          <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleBulletList().run()} active={editor?.isActive('bulletList')} title="Bullet List">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleBulletList().run()} active={toolbarState.bulletList} title="Bullet List">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
                             </SovereignToolBtn>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleOrderedList().run()} active={editor?.isActive('orderedList')} title="Numbered List">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleOrderedList().run()} active={toolbarState.orderedList} title="Numbered List">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
                             </SovereignToolBtn>
                          </div>
@@ -2151,11 +2362,11 @@ export default function PostForm({ post }: PostFormProps) {
                                   alignItems: 'center',
                                   gap: '5px',
                                   padding: '5px 12px',
-                                  background: editor?.isActive('faqBlock') ? 'linear-gradient(135deg, #eff6ff, #dbeafe)' : '#ffffff',
-                                  border: editor?.isActive('faqBlock') ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                                  background: toolbarState.faqBlock ? 'linear-gradient(135deg, #eff6ff, #dbeafe)' : '#ffffff',
+                                  border: toolbarState.faqBlock ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
                                   borderRadius: '8px',
                                   cursor: 'pointer',
-                                  color: editor?.isActive('faqBlock') ? '#1d4ed8' : '#0f172a',
+                                  color: toolbarState.faqBlock ? '#1d4ed8' : '#0f172a',
                                   fontWeight: 800,
                                   fontSize: '12px',
                                   boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
@@ -2169,10 +2380,10 @@ export default function PostForm({ post }: PostFormProps) {
                                   <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
                                   <path d="M12 17h.01"/>
                                </svg>
-                               <span>{editor?.isActive('faqBlock') ? 'Edit FAQ' : '+ FAQ Block'}</span>
+                               <span>{toolbarState.faqBlock ? 'Edit FAQ' : '+ FAQ Block'}</span>
                             </button>
 
-                            <SovereignToolBtn onClick={handleOpenLinkModal} active={editor?.isActive('link')} title="Insert Link">
+                            <SovereignToolBtn onClick={handleOpenLinkModal} active={toolbarState.link} title="Insert Link">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                             </SovereignToolBtn>
                             <SovereignToolBtn onClick={() => fileInputRef.current?.click()} title="Upload Image to Content">
@@ -2187,7 +2398,7 @@ export default function PostForm({ post }: PostFormProps) {
                             <SovereignToolBtn onClick={() => colorInputRef.current?.click()} title="Text Color">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M4 20h16"/><path d="m6 16 6-12 6 12"/><path d="M8 12h8"/></svg>
                             </SovereignToolBtn>
-                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleHighlight().run()} active={editor?.isActive('highlight')} title="Text Background Color">
+                            <SovereignToolBtn onClick={() => editor?.chain().focus().toggleHighlight().run()} active={toolbarState.highlight} title="Text Background Color">
                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>
                             </SovereignToolBtn>
                             <SovereignToolBtn onClick={() => setVideoModalOpen(true)} title="Video Portal">
@@ -2219,7 +2430,7 @@ export default function PostForm({ post }: PostFormProps) {
                             </SovereignToolBtn>
                          </div>
                       </div>
-                     <input placeholder="Enter Post Title..." value={title} onChange={(e) => setTitle(e.target.value)} style={{ ...deepWorkTitleStyle, fontSize: '48px', marginBottom: '16px' }} />
+                     <input placeholder="Enter Post Title..." value={title} onChange={(e) => handleTitleChange(e.target.value)} style={{ ...deepWorkTitleStyle, fontSize: '48px', marginBottom: '16px' }} />
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '-8px', marginBottom: '32px', padding: '0 4px', fontSize: '12px', fontWeight: 600 }}>
                          <span style={{ color: title.length > 110 ? '#ef4444' : '#64748b' }}>
                             Post Title length: {title.length} characters (Recommended: ≤110)
@@ -2416,10 +2627,10 @@ export default function PostForm({ post }: PostFormProps) {
                          }}
                       >
                       <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                         <SovereignToolBtn onClick={() => editor.chain().focus().undo().run()} title="Undo">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().undo().run()} title="Undo" style={{ opacity: toolbarState.canUndo ? 1 : 0.45 }}>
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
                          </SovereignToolBtn>
-                         <SovereignToolBtn onClick={() => editor.chain().focus().redo().run()} title="Redo">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().redo().run()} title="Redo" style={{ opacity: toolbarState.canRedo ? 1 : 0.45 }}>
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
                          </SovereignToolBtn>
                       </div>
@@ -2427,22 +2638,22 @@ export default function PostForm({ post }: PostFormProps) {
 
                       {/* Formatting Group */}
                       <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleBold().run()} active={editor.isActive('bold')} title="Bold">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleBold().run()} active={toolbarState.bold} title="Bold">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/><path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/></svg>
                          </SovereignToolBtn>
-                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleItalic().run()} active={editor.isActive('italic')} title="Italic">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleItalic().run()} active={toolbarState.italic} title="Italic">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="19" y1="4" x2="10" y2="4"/><line x1="14" y1="20" x2="5" y2="20"/><line x1="15" y1="4" x2="9" y2="20"/></svg>
                          </SovereignToolBtn>
-                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleUnderline().run()} active={editor.isActive('underline')} title="Underline">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleUnderline().run()} active={toolbarState.underline} title="Underline">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M6 3v7a6 6 0 0 0 6 6 6 6 0 0 0 6-6V3"/><line x1="4" y1="21" x2="20" y2="21"/></svg>
                          </SovereignToolBtn>
-                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleStrike().run()} active={editor.isActive('strike')} title="Strikethrough">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleStrike().run()} active={toolbarState.strike} title="Strikethrough">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="5" y1="12" x2="19" y2="12"/><path d="M16 4h-7a4 4 0 0 0-4 4 4 4 0 0 0 4 4h7a4 4 0 0 1 4 4 4 4 0 0 1-4 4h-7"/></svg>
                          </SovereignToolBtn>
-                         <SovereignToolBtn onClick={() => colorInputRef.current?.click()} title="Text Color">
+                         <SovereignToolBtn onClick={() => colorInputRef.current?.click()} title="Text Color" style={{ borderBottom: toolbarState.textColor ? `3px solid ${toolbarState.textColor}` : undefined }}>
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M4 20h16"/><path d="m6 16 6-12 6 12"/><path d="M8 12h8"/></svg>
                          </SovereignToolBtn>
-                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleHighlight().run()} active={editor.isActive('highlight')} title="Text Highlight">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleHighlight().run()} active={toolbarState.highlight} title="Text Highlight">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>
                          </SovereignToolBtn>
                       </div>
@@ -2451,29 +2662,29 @@ export default function PostForm({ post }: PostFormProps) {
                       {/* Structure & Size Group */}
                       <div style={{ ...headerSelectWrapper, flexShrink: 0 }}>
                          <select 
-                            onChange={(e) => {
-                               const val = e.target.value;
-                               if (val === 'p') editor.chain().focus().setParagraph().run();
-                               else editor.chain().focus().toggleHeading({ level: parseInt(val) as any }).run();
-                            }}
-                            value={editor.isActive('heading', { level: 1 }) ? '1' : editor.isActive('heading', { level: 2 }) ? '2' : editor.isActive('heading', { level: 3 }) ? '3' : editor.isActive('heading', { level: 4 }) ? '4' : 'p'}
+                            aria-label="Text block type"
+                            onChange={(e) => handleBlockTypeChange(e.target.value)}
+                            value={toolbarState.blockType}
                             style={headerSelectStyle}
                          >
-                            <option value="p">Normal</option>
-                            <option value="1">Major Heading</option>
-                            <option value="2">Heading</option>
-                            <option value="3">Sub-heading</option>
-                            <option value="4">Minor Heading</option>
+                            <option value="p">Normal (Paragraph)</option>
+                            <option value="1">Heading 1 (Major)</option>
+                            <option value="2">Heading 2</option>
+                            <option value="3">Heading 3 (Sub-heading)</option>
+                            <option value="4">Heading 4 (Minor)</option>
+                            <option value="blockquote">Quote</option>
                          </select>
                          <div style={{ width: '1px', height: '16px', background: '#e2e8f0', margin: '0 8px' }} />
                          <select 
-                            onChange={(e) => {
-                               const size = e.target.value;
-                               editor.chain().focus().setMark('textStyle', { fontSize: size }).run();
-                            }}
-                            style={{ ...headerSelectStyle, width: '60px' }}
+                            aria-label="Font size"
+                            value={toolbarState.fontSize}
+                            onChange={(e) => handleFontSizeChange(e.target.value)}
+                            style={{ ...headerSelectStyle, width: '70px' }}
                          >
-                            <option value="16px">Size</option>
+                            <option value="">Size</option>
+                            {toolbarState.fontSize && !['12px', '14px', '16px', '18px', '20px', '24px', '30px', '36px', '48px', '60px', '72px'].includes(toolbarState.fontSize) && (
+                               <option value={toolbarState.fontSize}>{toolbarState.fontSize}</option>
+                            )}
                             {['12px', '14px', '16px', '18px', '20px', '24px', '30px', '36px', '48px', '60px', '72px'].map(size => (
                                <option key={size} value={size}>{size}</option>
                             ))}
@@ -2483,18 +2694,21 @@ export default function PostForm({ post }: PostFormProps) {
 
                       {/* Alignment & Lists */}
                       <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                         <SovereignToolBtn onClick={() => editor.chain().focus().setTextAlign('left').run()} active={editor.isActive({ textAlign: 'left' })} title="Left Align">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().setTextAlign('left').run()} active={toolbarState.alignLeft} title="Left Align">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></svg>
                          </SovereignToolBtn>
-                         <SovereignToolBtn onClick={() => editor.chain().focus().setTextAlign('center').run()} active={editor.isActive({ textAlign: 'center' })} title="Center Align">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().setTextAlign('center').run()} active={toolbarState.alignCenter} title="Center Align">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="18" y1="10" x2="6" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="18" y1="18" x2="6" y2="18"/></svg>
                          </SovereignToolBtn>
-                         <SovereignToolBtn onClick={() => editor.chain().focus().setTextAlign('right').run()} active={editor.isActive({ textAlign: 'right' })} title="Right Align">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().setTextAlign('right').run()} active={toolbarState.alignRight} title="Right Align">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="21" y1="10" x2="7" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="21" y1="18" x2="7" y2="18"/></svg>
                          </SovereignToolBtn>
                          <div style={{ width: '1px', height: '16px', background: '#e2e8f0', margin: '0 4px' }} />
-                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleBulletList().run()} active={editor.isActive('bulletList')} title="Bullet List">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleBulletList().run()} active={toolbarState.bulletList} title="Bullet List">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                         </SovereignToolBtn>
+                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleOrderedList().run()} active={toolbarState.orderedList} title="Numbered List">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
                          </SovereignToolBtn>
                       </div>
                       <div style={{ ...toolDivider, flexShrink: 0 }} />
@@ -2511,11 +2725,11 @@ export default function PostForm({ post }: PostFormProps) {
                                alignItems: 'center',
                                gap: '5px',
                                padding: '5px 12px',
-                               background: editor.isActive('faqBlock') ? 'linear-gradient(135deg, #eff6ff, #dbeafe)' : '#ffffff',
-                               border: editor.isActive('faqBlock') ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                               background: toolbarState.faqBlock ? 'linear-gradient(135deg, #eff6ff, #dbeafe)' : '#ffffff',
+                               border: toolbarState.faqBlock ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
                                borderRadius: '8px',
                                cursor: 'pointer',
-                               color: editor.isActive('faqBlock') ? '#1d4ed8' : '#0f172a',
+                               color: toolbarState.faqBlock ? '#1d4ed8' : '#0f172a',
                                fontWeight: 800,
                                fontSize: '12px',
                                boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
@@ -2529,10 +2743,10 @@ export default function PostForm({ post }: PostFormProps) {
                                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
                                <path d="M12 17h.01"/>
                             </svg>
-                            <span>{editor.isActive('faqBlock') ? 'Edit FAQ' : '+ FAQ Block'}</span>
+                            <span>{toolbarState.faqBlock ? 'Edit FAQ' : '+ FAQ Block'}</span>
                          </button>
 
-                         <SovereignToolBtn onClick={handleOpenLinkModal} active={editor.isActive('link')} title="Insert Link">
+                         <SovereignToolBtn onClick={handleOpenLinkModal} active={toolbarState.link} title="Insert Link">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                          </SovereignToolBtn>
                          <SovereignToolBtn onClick={() => fileInputRef.current?.click()} title="Upload Image to Content">
@@ -2553,7 +2767,7 @@ export default function PostForm({ post }: PostFormProps) {
                          <SovereignToolBtn onClick={() => setVideoModalOpen(true)} title="Video Portal">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m15 8-5 4 5 4V8Z"/><path d="M7 12h1"/></svg>
                          </SovereignToolBtn>
-                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleBlockquote().run()} active={editor.isActive('blockquote')} title="Blockquote">
+                         <SovereignToolBtn onClick={() => editor.chain().focus().toggleBlockquote().run()} active={toolbarState.blockquote} title="Blockquote">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '18px', height: '18px', flexShrink: 0 }}><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1 0 2.5 0 5-2 5"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1 0 2.5 0 5-2 5"/></svg>
                          </SovereignToolBtn>
                       </div>
@@ -3063,7 +3277,7 @@ export default function PostForm({ post }: PostFormProps) {
                                  <span style={{ fontSize: '18px', fontWeight: 900, color: helpfulScore > 80 ? '#10b981' : '#f59e0b' }}>{helpfulScore}%</span>
                               </div>
                               <div style={{ height: '6px', background: '#e2e8f0', borderRadius: '3px', overflow: 'hidden', marginBottom: '20px' }}>
-                                 <div   style={{ height: '100%', background: helpfulScore > 80 ? '#10b981' : '#f59e0b' }} />
+                                 <div style={{ width: `${helpfulScore}%`, height: '100%', background: helpfulScore > 80 ? '#10b981' : '#f59e0b', transition: 'width 0.3s ease' }} />
                               </div>
                               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                                  <StatBox label="INTENT" value={userIntent.toUpperCase()} />
@@ -3083,8 +3297,18 @@ export default function PostForm({ post }: PostFormProps) {
 
                            <h3 style={sidebarHeadingStyle}>Document Outline</h3>
                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                              {tableOfContents.map(h => (
-                                 <div key={h.id} style={{ ...tocItemStyle, paddingLeft: `${(h.level - 2) * 12}px`, borderLeft: activeTab === 'editor' ? '2px solid #e2e8f0' : 'none' }}>
+                              {tableOfContents.length === 0 && (
+                                 <div style={{ fontSize: '12px', color: '#94a3b8' }}>Add H2–H4 headings to generate an outline.</div>
+                              )}
+                              {tableOfContents.map((h, idx) => (
+                                 <div
+                                    key={h.id}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => scrollToTocHeading(idx)}
+                                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); scrollToTocHeading(idx); } }}
+                                    style={{ ...tocItemStyle, paddingLeft: `${(h.level - 2) * 12 + 8}px`, borderLeft: activeTab === 'editor' ? '2px solid #e2e8f0' : 'none' }}
+                                 >
                                     {h.text}
                                  </div>
                               ))}
@@ -3183,7 +3407,7 @@ export default function PostForm({ post }: PostFormProps) {
 
 
                                <div style={eeatCheckStyle}>
-                                  <input type="checkbox" checked={eeatChecklist.credentialsIncluded} onChange={e => setEeatChecklist({...eeatChecklist, credentialsIncluded: e.target.checked})} />
+                                  <input type="checkbox" checked={isAiAssisted} onChange={e => { setIsAiAssisted(e.target.checked); setEeatChecklist({...eeatChecklist, credentialsIncluded: e.target.checked}); }} />
                                   <span>AI-Assisted (Disclosure Required)</span>
                                </div>
                             </div>
@@ -3198,6 +3422,7 @@ export default function PostForm({ post }: PostFormProps) {
                                   <div key={i} style={faqNodeStyle}>
                                      <input placeholder="Question" value={faq.question} onChange={e => { const n = [...faqs]; n[i].question = e.target.value; handleSidebarFaqChange(n); }} style={faqInputSmall} />
                                      <textarea placeholder="Answer" value={faq.answer} onChange={e => { const n = [...faqs]; n[i].answer = e.target.value; handleSidebarFaqChange(n); }} style={faqTextArea} />
+                                     <button type="button" onClick={() => handleSidebarFaqChange(faqs.filter((_, idx) => idx !== i))} style={{ ...closeModalBtn, background: '#fee2e2', color: '#ef4444', width: '100%', marginTop: '8px' }}>Remove FAQ</button>
                                   </div>
                                ))}
                                <button onClick={() => handleSidebarFaqChange([...faqs, { question: '', answer: '' }])} style={addNodeBtn}>+ Add FAQ Node</button>
@@ -4370,38 +4595,37 @@ export default function PostForm({ post }: PostFormProps) {
                               </div>
                               <p style={{ fontSize: '11px', color: '#64748b', marginBottom: '15px' }}>Ping Google Search Console API immediately upon deployment.</p>
                               <button 
-                                 onClick={() => {
-                                    setIsIndexing(true);
-                                    setTimeout(() => {
-                                       setIsIndexing(false);
-                                       setIndexStatus('success');
-                                       setTimeout(() => setIndexStatus('idle'), 3000);
-                                    }, 2000);
-                                 }}
-                                 disabled={isIndexing || indexStatus === 'success'}
+                                 type="button"
+                                 onClick={handleRequestPriorityCrawl}
+                                 disabled={isIndexing}
                                  style={{ 
                                     ...addNodeBtn, 
-                                    background: indexStatus === 'success' ? '#f0fdf4' : (isIndexing ? '#f1f5f9' : '#fffbeb'), 
-                                    border: `1px solid ${indexStatus === 'success' ? '#dcfce7' : (isIndexing ? '#e2e8f0' : '#fef3c7')}`, 
-                                    color: indexStatus === 'success' ? '#10b981' : (isIndexing ? '#94a3b8' : '#b45309'),
+                                    background: indexStatus === 'success' ? '#f0fdf4' : (indexStatus === 'error' ? '#fef2f2' : (isIndexing ? '#f1f5f9' : '#fffbeb')), 
+                                    border: `1px solid ${indexStatus === 'success' ? '#dcfce7' : (indexStatus === 'error' ? '#fecaca' : (isIndexing ? '#e2e8f0' : '#fef3c7'))}`, 
+                                    color: indexStatus === 'success' ? '#10b981' : (indexStatus === 'error' ? '#dc2626' : (isIndexing ? '#94a3b8' : '#b45309')),
                                     transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
                                  }}
                               >
                                  {isIndexing ? (
-                                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                       <div   style={{ display: 'flex' }}>
+                                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                                       <div style={{ display: 'flex' }}>
                                           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '14px', height: '14px' }}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
                                        </div>
                                        Pinging GSC API...
                                     </span>
                                  ) : (
                                     indexStatus === 'success' ? (
-                                       <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                       <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                                           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="lucide" style={{ width: '14px', height: '14px' }}><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> Ping Success!
                                        </span>
                                     ) : 'Request Priority Crawl'
                                  )}
                                </button>
+                               {indexMessage && (
+                                  <div style={{ marginTop: '10px', fontSize: '11px', lineHeight: 1.4, color: indexStatus === 'error' ? '#dc2626' : '#059669', background: indexStatus === 'error' ? '#fef2f2' : '#ecfdf5', padding: '8px 10px', borderRadius: '8px', border: `1px solid ${indexStatus === 'error' ? '#fecaca' : '#a7f3d0'}`, wordBreak: 'break-word' }}>
+                                     {indexMessage}
+                                  </div>
+                               )}
                             </div>
 
                             <h3 style={sidebarHeadingStyle}>📊 SEO Readiness Checklist</h3>
@@ -4559,10 +4783,10 @@ export default function PostForm({ post }: PostFormProps) {
              </aside>
           </div>
 
-         {/* Floating Deploy Container at Bottom Right */}
-         <div style={{ position: 'fixed', bottom: isMobile ? '20px' : '40px', right: isMobile ? '20px' : '40px', zIndex: 100000, display: isMobile ? 'none' : 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
-            {lastSaved && <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 600, background: 'rgba(255,255,255,0.85)', padding: '6px 12px', borderRadius: '12px', backdropFilter: 'blur(8px)', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>Saved: {lastSaved}</span>}
-            <button onClick={() => setDeployModalOpen(true)} disabled={isPending} style={publishBtnStyle}>
+         {/* Floating Deploy Container at Bottom Left (avoids overlapping right-side navigation) */}
+         <div style={{ position: 'fixed', bottom: '24px', left: '24px', zIndex: 1000, display: isMobile ? 'none' : 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '8px' }}>
+            {lastSaved && <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 600, background: 'rgba(255,255,255,0.92)', padding: '6px 12px', borderRadius: '12px', backdropFilter: 'blur(8px)', boxShadow: '0 4px 12px rgba(0,0,0,0.08)', border: '1px solid #e2e8f0' }}>Saved: {lastSaved}</span>}
+            <button type="button" onClick={() => setDeployModalOpen(true)} disabled={isPending} style={publishBtnStyle}>
                Deploy
             </button>
          </div>
@@ -4657,17 +4881,20 @@ export default function PostForm({ post }: PostFormProps) {
                              </div>
                          )}
                      </div>
-                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', padding: '16px 24px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', borderBottomLeftRadius: '24px', borderBottomRightRadius: '24px' }}>
-                         <button onClick={() => { setDeployModalOpen(false); setDeployStep(1); }} style={{ padding: '10px 16px', borderRadius: '10px', background: '#e2e8f0', color: '#475569', fontWeight: 700, border: 'none', cursor: 'pointer' }}>Cancel</button>
+                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '16px 24px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', borderBottomLeftRadius: '24px', borderBottomRightRadius: '24px', flexWrap: 'wrap' }}>
+                         <button type="button" onClick={() => { setDeployModalOpen(false); setDeployStep(1); handleSave(false, false); }} disabled={isPending} style={{ padding: '10px 16px', borderRadius: '10px', background: '#ffffff', color: '#334155', fontWeight: 700, border: '1px solid #cbd5e1', cursor: 'pointer' }}>Save Draft</button>
+                         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                         <button type="button" onClick={() => { setDeployModalOpen(false); setDeployStep(1); }} style={{ padding: '10px 16px', borderRadius: '10px', background: '#e2e8f0', color: '#475569', fontWeight: 700, border: 'none', cursor: 'pointer' }}>Cancel</button>
                          {deployStep === 1 ? (
-                             <button onClick={() => setDeployStep(2)} style={{ background: '#2563eb', color: '#fff', border: 'none', padding: '10px 24px', borderRadius: '10px', fontWeight: 700, cursor: 'pointer' }}>
+                             <button type="button" onClick={() => setDeployStep(2)} style={{ background: '#2563eb', color: '#fff', border: 'none', padding: '10px 24px', borderRadius: '10px', fontWeight: 700, cursor: 'pointer' }}>
                                  Next Step →
                              </button>
                          ) : (
-                             <button onClick={() => { setDeployModalOpen(false); setDeployStep(1); handleSave(true, false); }} disabled={isPending} style={{ background: 'linear-gradient(135deg, #2563eb, #1d4ed8)', color: '#fff', border: 'none', padding: '10px 24px', borderRadius: '10px', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 12px rgba(37, 99, 235, 0.3)' }}>
+                             <button type="button" onClick={() => { setDeployModalOpen(false); setDeployStep(1); handleSave(true, false); }} disabled={isPending} style={{ background: 'linear-gradient(135deg, #2563eb, #1d4ed8)', color: '#fff', border: 'none', padding: '10px 24px', borderRadius: '10px', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 12px rgba(37, 99, 235, 0.3)' }}>
                                  {isPending ? 'Publishing...' : 'Publish Now'}
                              </button>
                          )}
+                         </div>
                      </div>
                  </div>
              </div>
@@ -5097,9 +5324,88 @@ export default function PostForm({ post }: PostFormProps) {
             )}
           
 
+            {/* SERP & Social Preview Simulator Modal */}
+            {previewMode !== 'none' && (
+               <div style={modalBackdropStyle} onClick={() => setPreviewMode('none')}>
+                  <div onClick={e => e.stopPropagation()} style={{ ...modalContentStyle, maxWidth: '680px' }}>
+                     <div style={modalHeaderStyle}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                           <h2 style={{ fontSize: '16px', fontWeight: 700, margin: 0 }}>SERP & Social Preview Simulator</h2>
+                        </div>
+                        <button type="button" onClick={() => setPreviewMode('none')} style={closeModalBtn}>
+                           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                     </div>
+                     <div style={{ padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                           {([
+                              { id: 'google', label: 'Google Desktop' },
+                              { id: 'mobile', label: 'Google Mobile' },
+                              { id: 'social', label: 'Social Card (OG)' },
+                           ] as const).map(tab => (
+                              <button
+                                 key={tab.id}
+                                 type="button"
+                                 onClick={() => setPreviewMode(tab.id)}
+                                 style={{
+                                    padding: '8px 14px',
+                                    borderRadius: '10px',
+                                    border: previewMode === tab.id ? '1.5px solid #2563eb' : '1px solid #e2e8f0',
+                                    background: previewMode === tab.id ? '#eff6ff' : '#fff',
+                                    color: previewMode === tab.id ? '#1d4ed8' : '#475569',
+                                    fontSize: '12px',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                 }}
+                              >
+                                 {tab.label}
+                              </button>
+                           ))}
+                        </div>
+
+                        {(previewMode === 'google' || previewMode === 'mobile') && (
+                           <div style={{ padding: '20px', borderRadius: '16px', border: '1px solid #e2e8f0', background: '#fff', maxWidth: previewMode === 'mobile' ? '390px' : '100%' }}>
+                              <div style={{ fontSize: '12px', color: '#202124', marginBottom: '4px', wordBreak: 'break-all' }}>
+                                 {getPostFullUrl()}
+                              </div>
+                              <div style={{ fontSize: previewMode === 'mobile' ? '18px' : '20px', color: '#1a0dab', fontWeight: 500, lineHeight: 1.3, marginBottom: '6px' }}>
+                                 {(seoTitle || title || 'Post Title Preview').slice(0, 65)}
+                              </div>
+                              <div style={{ fontSize: '13.5px', color: '#4d5156', lineHeight: 1.55 }}>
+                                 {(metaDescription || excerpt || 'Add a compelling meta description between 120–160 characters to preview how your snippet appears in Google Search.').slice(0, 160)}
+                              </div>
+                           </div>
+                        )}
+
+                        {previewMode === 'social' && (
+                           <div style={{ borderRadius: '14px', border: '1px solid #e2e8f0', overflow: 'hidden', background: '#f8fafc', maxWidth: '520px' }}>
+                              {coverImage ? (
+                                 <img src={coverImage} alt={coverImageAlt || title || 'Social Preview'} style={{ width: '100%', height: '240px', objectFit: 'cover', display: 'block' }} />
+                              ) : (
+                                 <div style={{ height: '160px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: '13px' }}>No cover image selected</div>
+                              )}
+                              <div style={{ padding: '14px 16px' }}>
+                                 <div style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', marginBottom: '4px' }}>
+                                    {typeof window !== 'undefined' ? window.location.hostname : 'coachingsinsikar.com'}
+                                 </div>
+                                 <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
+                                    {ogTitle || seoTitle || title || 'Post Title Preview'}
+                                 </div>
+                                 <div style={{ fontSize: '13px', color: '#475569', lineHeight: 1.45 }}>
+                                    {(ogDescription || metaDescription || excerpt || 'Social description preview will appear here.').slice(0, 150)}
+                                 </div>
+                              </div>
+                           </div>
+                        )}
+                     </div>
+                  </div>
+               </div>
+            )}
+
             {/* 🧠 AI Deep Research & Human Writer Studio Modal */}
             {aiStudioOpen && (
-               <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(8px)', zIndex: 100000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: isMobile ? '6px' : '20px', fontFamily: 'inherit' }}>
+               <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(8px)', zIndex: 2500000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: isMobile ? '6px' : '20px', fontFamily: 'inherit' }}>
                   <div style={{ background: '#ffffff', width: '100%', maxWidth: '1280px', height: isMobile ? '96vh' : '90vh', maxHeight: '920px', borderRadius: isMobile ? '16px' : '24px', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.3)', border: '1px solid #e2e8f0', fontFamily: 'inherit' }}>
                      {/* Studio Top Header */}
                      <div style={{ padding: isMobile ? '12px 14px' : '18px 28px', borderBottom: '1px solid #e2e8f0', background: 'linear-gradient(135deg, #0f172a, #1e293b)', color: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0, gap: '10px' }}>

@@ -88,9 +88,11 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::post('/api/admin/ai/research-post', [\App\Http\Controllers\Api\Admin\AiBlogResearchController::class, 'researchAndGenerate']);
     Route::post('/api/admin/ai/expand-section', [\App\Http\Controllers\Api\Admin\AiBlogResearchController::class, 'expandSection']);
     Route::post('/api/admin/ai/scrape-url', [\App\Http\Controllers\Api\Admin\AiBlogResearchController::class, 'scrapeUrl']);
+    Route::post('/api/admin/seo-audit', [\App\Http\Controllers\Api\Admin\AiBlogResearchController::class, 'auditSeo']);
     Route::get('/api/admin/posts', [\App\Http\Controllers\Api\AdminApiController::class, 'getPosts']);
     Route::get('/api/admin/community-posts', [\App\Http\Controllers\Api\AdminApiController::class, 'getCommunityPosts']);
     Route::post('/api/admin/upload', [\App\Http\Controllers\Api\Admin\MediaController::class, 'uploadMedia']);
+    Route::post('/api/admin/upload-video', [\App\Http\Controllers\Api\Admin\MediaController::class, 'uploadVideo']);
     Route::post('/api/admin/upload-category', [\App\Http\Controllers\Api\Admin\MediaController::class, 'uploadCategoryImage']);
     Route::post('/api/admin/social/upload-image', [\App\Http\Controllers\Api\Admin\MediaController::class, 'uploadSocialImage']);
     Route::delete('/api/admin/posts', [\App\Http\Controllers\Api\AdminApiController::class, 'deletePost']);
@@ -131,6 +133,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
     
     Route::get('/api/admin/businesses', [\App\Http\Controllers\Api\AdminApiController::class, 'getBusinesses']);
     Route::delete('/api/admin/businesses', [\App\Http\Controllers\Api\AdminApiController::class, 'deleteBusiness']);
+    Route::get('/admin/businesses/export', [\App\Http\Controllers\Api\AdminApiController::class, 'exportBusinesses'])->name('admin.businesses.export');
     
     Route::get('/admin/businesses', function () { return \Inertia\Inertia::render('Admin/Businesses/Index'); })->name('admin.businesses');
     Route::get('/admin/community-posts', function () { return \Inertia\Inertia::render('Admin/CommunityPosts/Index'); })->name('admin.community-posts');

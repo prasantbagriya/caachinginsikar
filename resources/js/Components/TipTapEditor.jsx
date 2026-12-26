@@ -125,6 +125,46 @@ const MenuBar = ({ editor, onOpenImageModal, onOpenVideoModal, onOpenLinkModal, 
 
             <Divider />
 
+            <select
+                aria-label="Text block type"
+                value={
+                    editor.isActive('heading', { level: 1 }) ? '1'
+                    : editor.isActive('heading', { level: 2 }) ? '2'
+                    : editor.isActive('heading', { level: 3 }) ? '3'
+                    : editor.isActive('blockquote') ? 'blockquote'
+                    : 'p'
+                }
+                onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'p') {
+                        if (editor.isActive('blockquote')) {
+                            editor.chain().focus().lift('blockquote').setParagraph().run();
+                        } else {
+                            editor.chain().focus().setParagraph().run();
+                        }
+                    } else if (val === 'blockquote') {
+                        if (!editor.isActive('blockquote')) {
+                            editor.chain().focus().toggleBlockquote().run();
+                        }
+                    } else {
+                        const level = parseInt(val, 10);
+                        if (editor.isActive('blockquote')) {
+                            editor.chain().focus().lift('blockquote').setHeading({ level }).run();
+                        } else {
+                            editor.chain().focus().setHeading({ level }).run();
+                        }
+                    }
+                }}
+                className="flex-shrink-0 text-xs font-semibold bg-white dark:bg-zinc-900 text-[#1C1C1C] dark:text-zinc-100 border border-[#EDEFF1] dark:border-zinc-700 rounded px-2 py-1 outline-none cursor-pointer"
+                title="Paragraph / Heading Style"
+            >
+                <option value="p">Normal</option>
+                <option value="1">Heading 1</option>
+                <option value="2">Heading 2</option>
+                <option value="3">Heading 3</option>
+                <option value="blockquote">Quote</option>
+            </select>
+
             <ToolbarButton
                 onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
                 isActive={editor.isActive('heading', { level: 1 })}
@@ -263,8 +303,12 @@ const MenuBar = ({ editor, onOpenImageModal, onOpenVideoModal, onOpenLinkModal, 
 export default function TipTapEditor({ value, onChange }) {
     const [isFullscreen, setIsFullscreen] = React.useState(false);
     const editor = useEditor({
+        shouldRerenderOnTransaction: true,
         extensions: [
-            StarterKit,
+            StarterKit.configure({
+                link: false,
+                underline: false,
+            }),
             Underline,
             TextAlign.configure({
                 types: ['heading', 'paragraph'],
@@ -620,6 +664,7 @@ export default function TipTapEditor({ value, onChange }) {
                 }
                 .editor-content h1 { font-size: 1.5em; font-weight: bold; margin-bottom: 0.5em; }
                 .editor-content h2 { font-size: 1.25em; font-weight: bold; margin-bottom: 0.5em; }
+                .editor-content h3 { font-size: 1.125em; font-weight: bold; margin-bottom: 0.4em; }
                 .editor-content ul { list-style-type: disc; padding-left: 1.5em; margin-bottom: 0.5em; }
                 .editor-content ol { list-style-type: decimal; padding-left: 1.5em; margin-bottom: 0.5em; }
                 .editor-content blockquote { border-left: 3px solid #EDEFF1; padding-left: 1em; margin-left: 0; color: #878A8C; font-style: italic; }

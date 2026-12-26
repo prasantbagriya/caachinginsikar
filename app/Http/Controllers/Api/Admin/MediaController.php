@@ -200,6 +200,52 @@ class MediaController extends Controller
         return $this->storeMedia($request);
     }
 
+    public function uploadVideo(Request $request)
+    {
+        try {
+            $request->validate([
+                'file' => 'required|file|mimes:mp4,webm|mimetypes:video/mp4,video/webm|max:51200',
+            ]);
+
+            $file = $request->file('file');
+            if (!$file) {
+                return response()->json(['success' => false, 'message' => 'Upload failed: No video file found.'], 422);
+            }
+
+            $videosPath = public_path('uploads/videos');
+            if (!File::exists($videosPath)) {
+                File::makeDirectory($videosPath, 0755, true);
+            }
+
+            $ext = strtolower($file->getClientOriginalExtension());
+            if (!in_array($ext, ['mp4', 'webm'], true)) {
+                $ext = $file->guessExtension() === 'webm' ? 'webm' : 'mp4';
+            }
+
+            $filename = \Illuminate\Support\Str::uuid()->toString() . '.' . $ext;
+            $relativePath = 'videos/' . $filename;
+            \Illuminate\Support\Facades\Storage::disk('uploads')->putFileAs('videos', $file, $filename);
+
+            $relativeUrl = '/uploads/' . $relativePath;
+            return response()->json([
+                'success' => true,
+                'url' => $relativeUrl,
+                'full_url' => rtrim(config('app.url', 'http://localhost'), '/') . $relativeUrl,
+                'filename' => $filename,
+            ]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation error: ' . collect($e->errors())->flatten()->implode(', '),
+            ], 422);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Video upload failed: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
     public function uploadCategoryImage(Request $request)
     {
         try {

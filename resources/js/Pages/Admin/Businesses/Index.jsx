@@ -31,6 +31,8 @@ export default function BusinessesPage() {
     }
   };
 
+  const basePath = typeof window !== 'undefined' && window.BASE_PATH ? window.BASE_PATH : '';
+
   if (loading) return <div style={{ padding: '40px', color: '#64748b' }}>Loading Businesses...</div>;
 
   return (
@@ -41,24 +43,52 @@ export default function BusinessesPage() {
           <h1 style={{ fontSize: '28px', fontWeight: 800, color: '#0f172a', marginBottom: '8px' }}>Business Listings</h1>
           <p style={{ color: '#64748b', margin: 0 }}>Manage and auto-research business/coaching profiles across the platform.</p>
         </div>
-        <a
-          href="/businesses/create"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 18px',
-            background: '#f59e0b',
-            color: '#000',
-            fontWeight: 700,
-            fontSize: '14px',
-            borderRadius: '6px',
-            textDecoration: 'none',
-            boxShadow: '0 2px 4px rgba(245, 158, 11, 0.25)'
-          }}
-        >
-          <span>✦ Add New Business (AI Auto-Fill)</span>
-        </a>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <a
+            href={`${basePath}/admin/businesses/export`}
+            download
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '10px 18px',
+              background: '#107c41',
+              color: '#fff',
+              fontWeight: 700,
+              fontSize: '14px',
+              borderRadius: '6px',
+              textDecoration: 'none',
+              boxShadow: '0 2px 4px rgba(16, 124, 65, 0.25)',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>Download Excel</span>
+          </a>
+          <a
+            href="/businesses/create"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '10px 18px',
+              background: '#f59e0b',
+              color: '#000',
+              fontWeight: 700,
+              fontSize: '14px',
+              borderRadius: '6px',
+              textDecoration: 'none',
+              boxShadow: '0 2px 4px rgba(245, 158, 11, 0.25)',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            <span>✦ Add New Business (AI Auto-Fill)</span>
+          </a>
+        </div>
       </div>
 
       <div style={{ width: '100%', background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>

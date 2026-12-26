@@ -388,6 +388,142 @@ class AdminApiController extends Controller
         ])->orderBy('created_at', 'desc')->get());
     }
 
+    public function exportBusinesses(\App\Services\SimpleXlsxExporter $exporter)
+    {
+        $appUrl = rtrim(config('app.url', 'https://coachingsinsikar.com'), '/');
+
+        $headers = [
+            'ID',
+            'Business Name',
+            'Slug',
+            'Live URL',
+            'Category',
+            'Category Slug',
+            'Subcategory',
+            'Phone',
+            'Email',
+            'Website',
+            'Address',
+            'City',
+            'Country',
+            'Opening Hours',
+            'Rating',
+            'Review Count',
+            'Trust Score',
+            'Followers Count',
+            'Monthly Visitors',
+            'Verified',
+            'Verified Badge',
+            'Claimed by Owner',
+            'Tags',
+            'Social Links',
+            'Products / Courses',
+            'Description',
+            'Logo URL',
+            'Cover Image URL',
+            'Created At',
+            'Updated At',
+        ];
+
+        $columnWidths = [
+            22, 32, 26, 48, 24, 20, 22, 18, 28, 34,
+            36, 16, 14, 22, 10, 14, 13, 16, 16, 10,
+            15, 17, 30, 42, 42, 50, 40, 40, 20, 20,
+        ];
+
+        $toAbsoluteUrl = static function (?string $path) use ($appUrl): string {
+            $path = trim((string) $path);
+            if ($path === '') {
+                return '';
+            }
+            return str_starts_with($path, 'http://') || str_starts_with($path, 'https://')
+                ? $path
+                : $appUrl . '/' . ltrim($path, '/');
+        };
+
+        $rows = (static function () use ($appUrl, $toAbsoluteUrl) {
+            foreach (\App\Models\Business::orderBy('created_at', 'desc')->cursor() as $business) {
+                $categorySlug = $business->category ?: 'coaching-institutes';
+                $liveUrl = $appUrl . '/business/' . rawurlencode($categorySlug) . '/' . rawurlencode($business->slug ?: $business->id);
+
+                $tags = is_array($business->tags)
+                    ? implode(', ', array_filter(array_map(static fn ($t) => is_scalar($t) ? trim((string) $t) : '', $business->tags)))
+                    : (is_string($business->tags) ? $business->tags : '');
+
+                $socialParts = [];
+                if (is_array($business->social_links)) {
+                    foreach ($business->social_links as $platform => $url) {
+                        if (is_string($url) && trim($url) !== '') {
+                            $socialParts[] = ucfirst((string) $platform) . ': ' . trim($url);
+                        }
+                    }
+                }
+
+                $productParts = [];
+                if (is_array($business->products)) {
+                    foreach ($business->products as $product) {
+                        if (is_array($product)) {
+                            $name = trim((string) ($product['name'] ?? ''));
+                            $price = isset($product['price']) ? trim((string) $product['price']) : '';
+                            if ($name !== '') {
+                                $productParts[] = $price !== '' ? "{$name} ({$price})" : $name;
+                            }
+                        } elseif (is_string($product) && trim($product) !== '') {
+                            $productParts[] = trim($product);
+                        }
+                    }
+                }
+
+                $description = '';
+                if ($business->description !== null && $business->description !== '') {
+                    $decoded = html_entity_decode(strip_tags((string) $business->description), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    $description = trim(preg_replace('/\s+/u', ' ', $decoded) ?? $decoded);
+                }
+
+                yield [
+                    (string) $business->id,
+                    (string) $business->name,
+                    (string) ($business->slug ?? ''),
+                    $liveUrl,
+                    (string) ($business->category_name ?: $business->category ?: ''),
+                    (string) ($business->category ?? ''),
+                    (string) ($business->subcategory ?? ''),
+                    $business->phone !== null ? (string) $business->phone : '',
+                    (string) ($business->email ?? ''),
+                    (string) ($business->website ?? ''),
+                    (string) ($business->address ?? ''),
+                    (string) ($business->city ?? ''),
+                    (string) ($business->country ?? ''),
+                    (string) ($business->opening_hours ?? ''),
+                    $business->rating !== null ? (float) $business->rating : null,
+                    $business->review_count !== null ? (int) $business->review_count : 0,
+                    $business->trust_score !== null ? (int) $business->trust_score : 0,
+                    $business->followers_count !== null ? (int) $business->followers_count : 0,
+                    $business->monthly_visitors_count !== null ? (int) $business->monthly_visitors_count : null,
+                    $business->is_verified ? 'Yes' : 'No',
+                    (string) ($business->verified_badge_type ?? ''),
+                    $business->claimed_by_owner ? 'Yes' : 'No',
+                    $tags,
+                    implode(' | ', $socialParts),
+                    implode(' | ', $productParts),
+                    $description,
+                    $toAbsoluteUrl($business->logo),
+                    $toAbsoluteUrl($business->cover_image),
+                    $business->created_at?->format('Y-m-d H:i:s') ?? '',
+                    $business->updated_at?->format('Y-m-d H:i:s') ?? '',
+                ];
+            }
+        })();
+
+        return $exporter->streamDownload(
+            'business-listings-' . date('Y-m-d') . '.xlsx',
+            $headers,
+            $rows,
+            'Businesses',
+            $columnWidths
+        );
+    }
+
     public function deleteBusiness(Request $request)
     {
         if ($request->has('id')) {

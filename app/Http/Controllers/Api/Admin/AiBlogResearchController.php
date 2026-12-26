@@ -13,6 +13,192 @@ use Illuminate\Support\Str;
 class AiBlogResearchController extends Controller
 {
     /**
+     * Audit an existing blog post draft and return actionable SEO metadata/content suggestions.
+     */
+    public function auditSeo(Request $request)
+    {
+        $validated = $request->validate([
+            'title' => 'nullable|string|max:500',
+            'content' => 'nullable|string',
+            'metaDescription' => 'nullable|string|max:1000',
+            'excerpt' => 'nullable|string|max:2000',
+            'seoTitle' => 'nullable|string|max:500',
+            'ogTitle' => 'nullable|string|max:500',
+            'ogDescription' => 'nullable|string|max:1000',
+            'keywords' => 'nullable|string|max:1000',
+            'tags' => 'nullable|array',
+            'faqs' => 'nullable|array',
+            'keyTakeaways' => 'nullable|array',
+            'category' => 'nullable|string|max:150',
+        ]);
+
+        $title = trim((string) ($validated['title'] ?? ''));
+        $contentHtml = (string) ($validated['content'] ?? '');
+        $plainContent = trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($contentHtml), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?? '');
+        $category = trim((string) ($validated['category'] ?? 'Education'));
+
+        $apiKey = config('services.gemini.api_key', env('GEMINI_API_KEY'));
+        if ($apiKey && ($title !== '' || $plainContent !== '')) {
+            $excerptForPrompt = Str::limit($plainContent, 3000, '...');
+            $prompt = "Audit this blog post for SEO and return ONLY a JSON object with keys that need improvement or are missing. Allowed keys: seoTitle, metaDescription, excerpt, ogTitle, ogDescription, keywords, tags, faqs, keyTakeaways.\n"
+                . "Each key must map to {\"value\": ..., \"message\": \"short reason\"}.\n"
+                . "For tags use an array of 4-6 short strings. For keywords use comma-separated string. For faqs use an array of 2-3 {\"question\": \"...\", \"answer\": \"...\"}. For keyTakeaways use an array of 3 concise bullet strings.\n"
+                . "Keep seoTitle <= 60 chars and metaDescription between 130-158 chars.\n\n"
+                . "Current Title: {$title}\n"
+                . "Category: {$category}\n"
+                . "Current SEO Title: " . ($validated['seoTitle'] ?? '') . "\n"
+                . "Current Meta Description: " . ($validated['metaDescription'] ?? '') . "\n"
+                . "Current Excerpt: " . ($validated['excerpt'] ?? '') . "\n"
+                . "Current OG Title: " . ($validated['ogTitle'] ?? '') . "\n"
+                . "Current OG Description: " . ($validated['ogDescription'] ?? '') . "\n"
+                . "Current Keywords: " . ($validated['keywords'] ?? '') . "\n"
+                . "Current Tags: " . json_encode($validated['tags'] ?? []) . "\n"
+                . "Current FAQs Count: " . count($validated['faqs'] ?? []) . "\n"
+                . "Current Key Takeaways Count: " . count($validated['keyTakeaways'] ?? []) . "\n"
+                . "Content Preview:\n{$excerptForPrompt}";
+
+            $candidateModels = array_unique([
+                config('services.gemini.model', env('GEMINI_MODEL', 'gemini-2.5-flash')),
+                'gemini-2.5-flash',
+                'gemini-2.5-flash-lite',
+            ]);
+
+            foreach ($candidateModels as $model) {
+                try {
+                    $response = Http::withOptions(['verify' => !app()->isLocal()])
+                        ->timeout(20)
+                        ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}", [
+                            'contents' => [
+                                ['parts' => [['text' => $prompt]]]
+                            ],
+                            'generationConfig' => [
+                                'responseMimeType' => 'application/json',
+                                'temperature' => 0.4,
+                            ],
+                        ]);
+
+                    if ($response->successful()) {
+                        $rawText = $response->json('candidates.0.content.parts.0.text');
+                        if ($rawText) {
+                            $cleanJson = preg_replace('/^```(?:json)?\s*/i', '', trim($rawText));
+                            $cleanJson = preg_replace('/\s*```$/i', '', $cleanJson);
+                            $decoded = json_decode($cleanJson, true);
+                            if (is_array($decoded) && !empty($decoded)) {
+                                return response()->json([
+                                    'success' => true,
+                                    'suggestions' => $decoded,
+                                    'source' => 'gemini',
+                                ]);
+                            }
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning("Gemini auditSeo error ({$model}): " . $e->getMessage());
+                }
+            }
+        }
+
+        // Deterministic rule-based audit fallback when Gemini is unavailable or unconfigured.
+        $suggestions = [];
+        $baseTitle = $title !== '' ? $title : 'Complete Guide';
+        $metaLen = mb_strlen(trim((string) ($validated['metaDescription'] ?? '')));
+        $seoTitleLen = mb_strlen(trim((string) ($validated['seoTitle'] ?? '')));
+        $excerptText = trim((string) ($validated['excerpt'] ?? ''));
+
+        if ($seoTitleLen === 0 || $seoTitleLen > 60) {
+            $suggestions['seoTitle'] = [
+                'value' => Str::limit($baseTitle, 57, ''),
+                'message' => $seoTitleLen === 0
+                    ? 'Missing SEO title. Keep it concise (under 60 characters).'
+                    : "SEO title is {$seoTitleLen} chars; trimming under 60 chars avoids truncation.",
+            ];
+        }
+
+        $autoMeta = $plainContent !== ''
+            ? Str::limit($plainContent, 155, '...')
+            : Str::limit("Read our detailed guide on {$baseTitle} covering key facts, comparisons, and actionable insights in {$category}.", 155, '');
+
+        if ($metaLen < 50 || $metaLen > 160) {
+            $suggestions['metaDescription'] = [
+                'value' => $autoMeta,
+                'message' => $metaLen < 50
+                    ? 'Meta description is missing or too short (recommended 120–160 characters).'
+                    : "Meta description is {$metaLen} chars; Google typically truncates above 160 chars.",
+            ];
+        }
+
+        if ($excerptText === '') {
+            $suggestions['excerpt'] = [
+                'value' => $plainContent !== '' ? Str::limit($plainContent, 180, '...') : $autoMeta,
+                'message' => 'Add a concise excerpt for blog cards and feed previews.',
+            ];
+        }
+
+        if (trim((string) ($validated['ogTitle'] ?? '')) === '') {
+            $suggestions['ogTitle'] = [
+                'value' => Str::limit($baseTitle, 65, ''),
+                'message' => 'Open Graph title is missing for Facebook/LinkedIn link previews.',
+            ];
+        }
+
+        if (trim((string) ($validated['ogDescription'] ?? '')) === '') {
+            $suggestions['ogDescription'] = [
+                'value' => $autoMeta,
+                'message' => 'Open Graph description is missing for social shares.',
+            ];
+        }
+
+        $derivedKeywords = array_values(array_unique(array_filter(array_map(
+            static fn ($w) => trim($w),
+            [$baseTitle, $category, 'Sikar', 'Guide']
+        ), static fn ($w) => mb_strlen($w) >= 3)));
+
+        if (trim((string) ($validated['keywords'] ?? '')) === '') {
+            $suggestions['keywords'] = [
+                'value' => implode(', ', array_slice($derivedKeywords, 0, 5)),
+                'message' => 'Legacy keywords field is empty.',
+            ];
+        }
+
+        if (empty($validated['tags'])) {
+            $suggestions['tags'] = [
+                'value' => array_slice($derivedKeywords, 0, 4),
+                'message' => 'Add relevant tags to improve internal discovery and topical authority.',
+            ];
+        }
+
+        if (empty($validated['keyTakeaways'])) {
+            $sentences = preg_split('/(?<=[.!?])\s+/', $plainContent) ?: [];
+            $takeaways = array_values(array_filter(array_map('trim', $sentences), static fn ($s) => mb_strlen($s) >= 25 && mb_strlen($s) <= 180));
+            $suggestions['keyTakeaways'] = [
+                'value' => !empty($takeaways) ? array_slice($takeaways, 0, 3) : [
+                    "Key overview and practical guidance on {$baseTitle}.",
+                    "Essential facts and checks for readers exploring {$category}.",
+                ],
+                'message' => 'Key Takeaways boost scannability and AI Overview citations.',
+            ];
+        }
+
+        if (empty($validated['faqs'])) {
+            $suggestions['faqs'] = [
+                'value' => [
+                    [
+                        'question' => "What should I know about {$baseTitle}?",
+                        'answer' => $plainContent !== '' ? Str::limit($plainContent, 200, '...') : "This guide summarizes verified details and practical considerations about {$baseTitle}.",
+                    ],
+                ],
+                'message' => 'Adding FAQ schema helps capture rich results and voice search queries.',
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'suggestions' => $suggestions,
+            'source' => 'heuristic',
+        ]);
+    }
+
+    /**
      * Conduct multi-fact deep research and generate a comprehensive,
      * human-written, zero-fluff blog post package.
      */
